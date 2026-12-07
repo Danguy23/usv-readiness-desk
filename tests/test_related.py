@@ -10,13 +10,13 @@ from actions import ActionError
 from test_ai import ALL5, FakeClient, exposure_reply, log_rows
 from test_queries import confirm_r0060
 
-R0060_CANDIDATES = ["R-0057", "R-0055", "R-0054", "R-0053", "R-0050", "R-0049", "R-0048", "R-0047",
+R0060_CANDIDATES = ["R-0057", "R-0055", "R-0054", "R-0053", "R-0061", "R-0050", "R-0049", "R-0048", "R-0047",
                     "R-0046", "R-0045", "R-0042", "R-0039", "R-0038", "R-0037", "R-0036"]
 PLANTED = {"R-0042", "R-0050", "R-0055"}
 
 
-def related_reply(*items):
-    return {"related": [{"report_id": rid, "matching_words": words} for rid, words in items]}
+def related_reply(*items, notes="Checked each candidate against the confirmed symptom."):
+    return {"notes": notes, "related": [{"report_id": rid, "matching_words": words} for rid, words in items]}
 
 
 GOOD3 = related_reply(("R-0042", "brief nav hold during comms handoff"),
@@ -52,7 +52,7 @@ def test_find_related_prompt_and_message(conn):
     assert call["system"] == ai.fill_prompt(ai.load_prompt("Function 3: Find related reports"),
                                             {"version": "4.3.0",
                                              "components_changed": "nav-comms handoff; satcom failover logic"})
-    assert call["system"].splitlines()[-1] == '{"related": [{"report_id": "R-0000", "matching_words": "..."}]}'
+    assert call["system"].splitlines()[-1] == '{"notes": "...", "related": [{"report_id": "R-0000", "matching_words": "..."}]}'
     user = call["messages"][0]["content"].splitlines()
     assert user[:2] == ["Confirmed report narrative:", queries.get_report("R-0060", conn=conn)["narrative"]]
     listed = [line.split()[1] for line in user if line.startswith("- ")]
@@ -61,6 +61,7 @@ def test_find_related_prompt_and_message(conn):
                                                             for i in GOOD3["related"]]}
     saved = queries.get_related("R-0060", conn=conn)
     assert set(saved["proposals"]) == PLANTED and saved["model"] == "claude-sonnet-5-5"
+    assert saved["notes"] == "Checked each candidate against the confirmed symptom."
     assert queries.same_symptom_links(conn=conn) == []  # nothing is linked until a person confirms
 
 
@@ -78,7 +79,7 @@ def test_find_related_drops_and_logs_unknown_ids(conn):
 
 def test_find_related_invalid_reply_resends_once(conn):
     confirm_r0060(conn)
-    client = FakeClient({"related": [{"report_id": "R-0042"}]}, GOOD3)
+    client = FakeClient({"notes": "", "related": [{"report_id": "R-0042"}]}, GOOD3)
     ai.find_related("R-0060", client=client, conn=conn)
     assert len(client.calls) == 2 and client.calls[0] == client.calls[1]
     assert [r["outcome"] for r in log_rows(conn)][-2:] == ["invalid_fields", "ok"]
@@ -86,7 +87,7 @@ def test_find_related_invalid_reply_resends_once(conn):
 
 def test_find_related_empty_list_is_valid(conn):
     confirm_r0060(conn)
-    out = ai.find_related("R-0060", client=FakeClient({"related": []}), conn=conn)
+    out = ai.find_related("R-0060", client=FakeClient(related_reply()), conn=conn)
     assert out["related"] == {} and queries.get_related("R-0060", conn=conn)["proposals"] == {}
 
 
@@ -206,7 +207,8 @@ def test_seed_tags_label_the_candidate_set(conn):
     assert build == "4.3.0"
     assert [c["report_id"] for c in cands] == R0060_CANDIDATES
     assert {c["report_id"] for c in cands if c["expected"]} == PLANTED
-    assert {c["tag"] for c in cands} == {"PLANTED", "ROUTINE"}  # every candidate matches a seed story
+    assert {c["tag"] for c in cands} == {"PLANTED", "DECOY", "ROUTINE"}  # every candidate matches a seed story
+    assert [c["report_id"] for c in cands if c["tag"] == "DECOY"] == ["R-0061"]  # USV-05, loose antenna mount
 
 
 def test_related_eval_precision_and_recall(conn):
@@ -217,9 +219,9 @@ def test_related_eval_precision_and_recall(conn):
     # TP 3+2+1 = 6, FP 0+1+0 = 1, FN 0+1+2 = 3
     assert (out["true_pos"], out["false_pos"], out["false_neg"]) == (6, 1, 3)
     assert out["precision"] == pytest.approx(6 / 7) and out["recall"] == pytest.approx(6 / 9)
-    assert out["iterations_exact"] == 1 and out["candidates"] == 15 and out["positives"] == 3
+    assert out["iterations_exact"] == 1 and out["candidates"] == 16 and out["positives"] == 3
     rows = conn.execute("SELECT * FROM related_eval_result WHERE run_id = ?", (out["run_id"],)).fetchall()
-    assert len(rows) == 45
+    assert len(rows) == 48
     assert queries.latest_related_eval_run(conn=conn)["run_id"] == out["run_id"]
     assert "precision 86% (6/7), recall 67% (6/9), exact set in 1/3 iterations" in "\n".join(lines)
     # R-0060 is Unreviewed: the eval needs no confirmed report and writes nothing to the reports.
@@ -252,3 +254,13 @@ def test_fault_pattern_from_confirmed_links(conn):
     lines = ai.pattern_lines(p)
     assert lines[-1] == ("Sea states in the pattern: 3, 4, 5. Operating areas in the pattern: Inshore South, "
                          "Offshore Box A, Offshore Box B.")
+
+
+@pytest.mark.parametrize("reply", [
+    {"related": []},                                  # notes missing
+    {"notes": 3, "related": []},                      # notes not text
+    {"notes": "", "related": [], "extra": 1},         # unexpected key
+])
+def test_validate_related_needs_notes_and_related_only(reply):
+    assert ai.validate_related(reply)
+    assert ai.validate_related({"notes": "", "related": []}) == []

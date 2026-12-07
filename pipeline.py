@@ -123,6 +123,7 @@ CREATE TABLE exposure_recommendation (
 CREATE TABLE related_run (
     report_id     TEXT PRIMARY KEY,
     build_version TEXT NOT NULL,
+    notes         TEXT NOT NULL,
     model         TEXT NOT NULL,
     created_at    TEXT NOT NULL
 );

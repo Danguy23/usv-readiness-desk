@@ -35,7 +35,7 @@ A fault with a software cause was confirmed on a hull running build {version}, w
 Given the confirmed report's narrative and the other fault reports filed in the 14 days before it by hulls running the same build (including the reporting hull), return the reports that describe the same symptom as the confirmed report, even if milder or worded differently. For each, return:
 - report_id: copied exactly from the list
 - matching_words: the words in that report that show the same symptom, quoted exactly from its narrative
-A report about a different problem does not match, even if it comes from the same hull. If none match, return an empty list.
+Match on the behavior that went wrong in the confirmed report, not only on what triggered it: a report that shares the trigger but not the faulty behavior does not match, and one that shows the same faulty behavior in a milder or shorter form does. A report about a different problem does not match, even if it comes from the same hull. If none match, return an empty list.
 Only use report ids from the list. Do not add reports.
-Respond with only a JSON object, no other text:
-{"related": [{"report_id": "R-0000", "matching_words": "..."}]}
+Respond with only a JSON object, no other text. Write your brief check of the candidates in "notes", before "related":
+{"notes": "...", "related": [{"report_id": "R-0000", "matching_words": "..."}]}

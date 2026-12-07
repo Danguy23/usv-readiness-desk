@@ -38,7 +38,7 @@ python evals.py           # 33 model calls: Function 1 pass rates, Function 3 pr
                           # (--only assess or --only related runs one suite)
 ```
 
-`python pipeline.py` should print 60 reports read, 33 hull spellings normalized, 4 duplicates removed (R-0007, R-0017, R-0020, R-0059), 56 kept, 0 unknown hulls.
+`python pipeline.py` should print 61 reports read, 34 hull spellings normalized, 4 duplicates removed (R-0007, R-0017, R-0020, R-0059), 57 kept, 0 unknown hulls.
 
 ## Pages
 
@@ -79,13 +79,13 @@ The Evals page also shows per-field pass rates and a software-cause confusion ta
 
 R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up that found a cracked antenna mount (R-0034) was filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it calls it Comms and not software; Function 3 finds it as the same symptom once R-0060 is confirmed.
 
-**Function 3 (find related reports).** R-0060's 15 candidates (reports from hulls on build 4.3.0 in the 14 days before) are labeled from `seeds.txt`: a report generated from a PLANTED story is expected to be proposed. Scored over 3 iterations as precision, recall and the number of iterations that returned exactly the planted reports. The DECOY stories are on hulls running other builds, so they are not in this candidate set.
+**Function 3 (find related reports).** R-0060's 16 candidates (reports from hulls on build 4.3.0 in the 14 days before) are labeled from `seeds.txt`: a report generated from a PLANTED story is expected to be proposed. One candidate is a DECOY: R-0061 on USV-05, link drops with navigation unaffected and a loose antenna mount found. Scored over 3 iterations as precision, recall and the number of iterations that returned exactly the planted reports.
 
 Ten labels for Function 1 and one case for Function 3: the rates show the method; they are not a measurement.
 
 ## About `seeds.txt`
 
-`seeds.txt` is the answer key for how the fault reports were generated: four PLANTED reports carry the 4.3.0 software fault (R-0042 and R-0050 on USV-07, R-0055 and R-0060 on USV-11), three DECOYs look like software but are not (R-0032 / R-0034 the cracked antenna mount, R-0024 water in an RF connector), and the rest are ROUTINE. The app never loads it. It is used as the label source for the Function 3 eval, and in one pipeline test that checks the planted narratives survive cleaning.
+`seeds.txt` is the answer key for how the fault reports were generated: four PLANTED reports carry the 4.3.0 software fault (R-0042 and R-0050 on USV-07, R-0055 and R-0060 on USV-11), four DECOYs look like it but are not (R-0032 / R-0034 the cracked antenna mount, R-0024 water in an RF connector, R-0061 a loose antenna mount on 4.3.0 hull USV-05), and the rest are ROUTINE. The app never loads it. It is the label source for the Function 3 eval, and one pipeline test checks the planted narratives survive cleaning.
 
 ## Files
 

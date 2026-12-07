@@ -5,6 +5,7 @@ PLANTED | Hull 11 link dropped 3 or 4 times on outbound leg, each time nav pause
 DECOY | 04 nav acting weird in chop and link dropping in and out, figured autonomy glitch, rebooted pkg and it settled down. SS4
 DECOY | follow up on 04: antenna mount cracked at the base, was flexing in the chop. replaced mount
 DECOY | lost SATCOM ~20 min mid sortie, nav kept running preplanned route fine. post sortie found water in rf connector at mast, dried and resealed
+DECOY | link dropped in and out over and over on transit, nav held the planned track fine the whole time. post sortie found antenna mount loose at the base, retorqued
 ROUTINE | stbd thruster temp alarm again, ran reduced rpm rest of sortie. same as last wk
 ROUTINE | port thruster grinding at low rpm, pulled for insp, fouled with line and kelp, cleared
 ROUTINE | batt pack 2 cell imbalance warning, swapped pack before next sortie

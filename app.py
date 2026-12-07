@@ -572,6 +572,9 @@ def related_panel(rid, report, build, key_ok, who):
     if dropped:
         st.warning(f"The model also named {', '.join(dropped)}, which are not in the computed list. "
                    "They were dropped and logged.")
+    if related["notes"]:
+        with st.expander("The model's check of the candidates"):
+            st.markdown(related["notes"])
     pending = [r for r in candidates if r["report_id"] in proposals and r["report_id"] not in links]
     if not proposals:
         st.caption("The model proposed no related reports.")
@@ -1157,8 +1160,9 @@ def related_eval_section():
     id_table(rows, "related_evals")
     st.caption(f"Labels come from the seeds.txt tags: a candidate is expected when it was generated from a PLANTED "
                f"story (the 4.3.0 handoff fault). The candidate set is what the function sees for {run['report_id']}: "
-               "reports from hulls on the reporting hull's build in the 14 days before it. The DECOY stories are on "
-               "hulls running other builds, so none is in this set.")
+               "reports from hulls on the reporting hull's build in the 14 days before it. A candidate tagged DECOY "
+               "looks related but is not (for R-0060, R-0061: link drops on USV-05 with navigation unaffected, a "
+               "loose antenna mount).")
 
 
 # ---------------------------------------------------------------- main

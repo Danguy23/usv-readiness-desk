@@ -42,7 +42,7 @@ def test_exposed_hulls_r0060(conn):
         h = by_id[hull]
         assert (h["sortie_id"], h["operating_area"], h["sea_state"], h["priority"]) == (None, None, None, None)
     assert {h: len(by_id[h]["own_reports"]) for h in by_id} == {
-        "USV-03": 2, "USV-05": 4, "USV-07": 3, "USV-09": 1, "USV-12": 1,
+        "USV-03": 2, "USV-05": 5, "USV-07": 3, "USV-09": 1, "USV-12": 1,  # USV-05 includes the decoy R-0061
     }
     assert [r["report_id"] for r in by_id["USV-07"]["own_reports"]] == ["R-0050", "R-0047", "R-0042"]
     assert "already_reported" not in by_id["USV-07"]

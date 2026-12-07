@@ -149,8 +149,10 @@ def validate_related(obj) -> list[str]:
     if not isinstance(obj, dict):
         return ["reply is not a JSON object"]
     problems = []
-    if set(obj) != {"related"}:
-        problems.append(f"keys must be exactly ['related'], got {sorted(obj)}")
+    if set(obj) != {"notes", "related"}:
+        problems.append(f"keys must be exactly ['notes', 'related'], got {sorted(obj)}")
+    if not isinstance(obj.get("notes"), str):
+        problems.append("notes is not a string")
     related = obj.get("related")
     if not isinstance(related, list):
         problems.append("related is not a list")
@@ -415,7 +417,7 @@ def propose_related(report_id: str, build_version=None, client=None, conn=None) 
             build_version = report["implicated_build"]
         candidates = queries.candidate_reports(report_id, build_version, conn=c)
         result = {"report_id": report_id, "build_version": build_version, "candidates": candidates,
-                  "related": {}, "dropped": []}
+                  "related": {}, "dropped": [], "notes": ""}
         if not candidates:
             return result
         build = queries.get_build(build_version, conn=c)
@@ -425,6 +427,7 @@ def propose_related(report_id: str, build_version=None, client=None, conn=None) 
         client = client or get_client()
         obj, attempt = _call_validated(client, c, "find_related", report_id, system, user, validate_related)
 
+        result["notes"] = obj["notes"].strip()
         # Filter: the computed list is authoritative, exactly as for Function 2.
         known = {r["report_id"] for r in candidates}
         for r in obj["related"]:
@@ -445,8 +448,9 @@ def find_related(report_id: str, client=None, conn=None) -> dict:
         with c:
             c.execute("DELETE FROM related_proposal WHERE report_id = ?", (report_id,))
             c.execute(
-                "INSERT OR REPLACE INTO related_run (report_id, build_version, model, created_at) VALUES (?, ?, ?, ?)",
-                (report_id, result["build_version"], MODEL, _now()),
+                "INSERT OR REPLACE INTO related_run (report_id, build_version, notes, model, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (report_id, result["build_version"], result["notes"], MODEL, _now()),
             )
             c.executemany(
                 "INSERT INTO related_proposal (report_id, related_id, matching_words) VALUES (?, ?, ?)",

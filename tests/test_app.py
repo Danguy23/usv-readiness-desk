@@ -36,7 +36,7 @@ def app(conn, db_path, tmp_path, monkeypatch):
     actions.apply_hold("USV-03", "R-0060", "Offshore SS5", "AI", conn=conn)
     actions.apply_hold("USV-09", "R-0060", "Offshore SS5", "AI", conn=conn)
     evals.run_evals(client=LabelEcho(conn), conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None)
-    evals.run_related_evals(client=FakeClient(GOOD3, GOOD3, {"related": []}), conn=conn, out=lambda _: None)
+    evals.run_related_evals(client=FakeClient(GOOD3, GOOD3, {"notes": "", "related": []}), conn=conn, out=lambda _: None)
 
     at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=30).run()
     assert not at.exception
@@ -60,7 +60,7 @@ def test_exposed_hulls_show_integers_and_blanks(app):
 
 def test_build_reports_panel(app):
     table = next(t for t in render(app, "Exposure view") if "AI: same symptom" in t.columns)
-    assert len(table) == 15
+    assert len(table) == 16
     by_id = {r["Report"]: r for _, r in table.iterrows()}
     assert list(by_id["R-0042"]["Link"]) == ["Confirmed"] and list(by_id["R-0055"]["Link"]) == ["Rejected"]
     assert by_id["R-0050"]["AI: same symptom"].startswith("lost link on handoff") and list(by_id["R-0050"]["Link"]) == []

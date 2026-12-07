@@ -48,11 +48,11 @@ def test_dedup_removes_exactly_four_and_keeps_week_apart_pair():
 def test_stats_and_row_counts(db_path):
     stats = pipeline.build_db(db_path=db_path, data_dir=ROOT)
     assert (stats["reports_read"], stats["spellings_normalized"], stats["duplicates_removed"],
-            stats["reports_kept"], stats["unknown_hulls"]) == (60, 33, 4, 56, 0)
+            stats["reports_kept"], stats["unknown_hulls"]) == (61, 34, 4, 57, 0)
     conn = config.connect(db_path)
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
               for t in ["vessel", "software_build", "fault_report", "sortie", "hold_decision"]}
-    assert counts == {"vessel": 12, "software_build": 4, "fault_report": 56, "sortie": 12, "hold_decision": 0}
+    assert counts == {"vessel": 12, "software_build": 4, "fault_report": 57, "sortie": 12, "hold_decision": 0}
     stored = {r["stat"]: (r["value"], r["detail"]) for r in conn.execute("SELECT * FROM cleaning_stat")}
     assert stored["duplicates_removed"] == (4, "R-0007, R-0017, R-0020, R-0059")
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -106,8 +106,8 @@ def test_rebuild_is_deterministic_and_keeps_eval_rows(db_path):
                 if "eval_run" not in line and "eval_result" not in line and "sqlite_sequence" not in line]
 
     assert object_lines(after) == object_lines(before)
-    # 4 builds + 12 vessels + 56 reports + 12 sorties + 5 cleaning stats
-    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 89
+    # 4 builds + 12 vessels + 57 reports + 12 sorties + 5 cleaning stats
+    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 90
 
 
 def test_foreign_keys_enforced(conn):
