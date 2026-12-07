@@ -164,7 +164,7 @@ def app(conn, db_path, monkeypatch):
 
 
 def open_in_explorer(at, object_type, object_id):
-    at.sidebar.radio(key="page").set_value("Explorer").run()
+    at.sidebar.button(key="nav:Explorer").click().run()
     at.selectbox(key="ex_type").set_value(object_type).run()
     at.selectbox(key="ex_id").set_value(object_id).run()
     assert not at.exception
@@ -191,16 +191,16 @@ def test_link_navigation_walk(app):
 
 
 def test_deep_links_from_other_pages(app):
-    app.sidebar.radio(key="page").set_value("Exposure view").run()
+    app.sidebar.button(key="nav:Exposure view").click().run()
     app.button(key="open:exp_USV-07:Vessel|USV-07").click().run()
-    assert app.sidebar.radio(key="page").value == "Explorer"
+    assert app.session_state["page"] == "Explorer"
     assert heading(app) == "Vessel · USV-07"
 
-    app.sidebar.radio(key="page").set_value("Exposure view").run()
+    app.sidebar.button(key="nav:Exposure view").click().run()
     app.button(key="open:own_USV-07:Fault Report|R-0050").click().run()
     assert heading(app) == "Fault Report · R-0050"
 
-    app.sidebar.radio(key="page").set_value("Review queue").run()
+    app.sidebar.button(key="nav:Review queue").click().run()
     app.button(key="open:queue:Vessel|USV-04").click().run()  # R-0058 (USV-04) tops the queue now
     assert heading(app) == "Vessel · USV-04"
 

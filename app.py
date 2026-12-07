@@ -15,12 +15,21 @@ except ImportError:  # pragma: no cover
 
 import actions
 import ai
+import graph_layout
 import pipeline
 import queries
 from config import DB_PATH, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
 HEADER = "USV Readiness Desk (notional data)"
 PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
+PAGE_ICONS = {  # Material Symbols, shipped with Streamlit
+    "Review queue": ":material/rate_review:",
+    "Exposure view": ":material/crisis_alert:",
+    "Sortie board": ":material/sailing:",
+    "Explorer": ":material/hub:",
+    "Data & model": ":material/database:",
+    "Evals": ":material/fact_check:",
+}
 SEVERITY_LABELS = {1: "1 cosmetic", 2: "2 degraded but can sail", 3: "3 cannot sail until fixed", 4: "4 safety risk"}
 
 ONTOLOGY_DOT = """
@@ -73,6 +82,26 @@ table.props tr:last-child th, table.props tr:last-child td {border-bottom: none;
 .pill-blue {color: #9DC0E2; background: rgba(90,141,190,.18); border-color: rgba(90,141,190,.55);}
 .pill-gray {color: #B5BAC0; background: rgba(139,144,150,.14); border-color: rgba(139,144,150,.45);}
 .muted {color: #7C838B;}
+/* Icon rail: a narrow sidebar of icon buttons; names show as tooltips. */
+section[data-testid="stSidebar"] {width: 72px !important; min-width: 72px !important; max-width: 72px !important;}
+[data-testid="stSidebarHeader"], [data-testid="stSidebarCollapseButton"],
+[data-testid="stSidebarResizeHandle"] {display: none !important;}
+[data-testid="stSidebarUserContent"] {padding: 1.1rem 0 0 0 !important;}
+.st-key-rail, .st-key-rail_bottom {align-items: center; gap: .35rem;}
+.st-key-rail [data-testid="stButton"], .st-key-rail_bottom [data-testid="stButton"] {width: 44px !important;}
+.st-key-rail button, .st-key-rail_bottom button {width: 44px !important; min-width: 44px !important;
+    height: 44px !important; min-height: 44px !important; padding: 0 !important; border-radius: 8px !important;
+    justify-content: center;}
+.st-key-rail button span, .st-key-rail_bottom button span {font-size: 1.45rem;}
+.st-key-rail button[data-testid="stBaseButton-tertiary"], .st-key-rail_bottom button[data-testid="stBaseButton-tertiary"] {
+    color: #9AA3AD;}
+.st-key-rail button[data-testid="stBaseButton-tertiary"]:hover,
+.st-key-rail_bottom button[data-testid="stBaseButton-tertiary"]:hover {color: #E6E8EB; background: #2A2E33;
+    text-decoration: none;}
+.st-key-rail button[data-testid="stBaseButton-primary"] {box-shadow: inset 3px 0 0 #A9C6E2;}
+.st-key-rail_bottom {position: fixed; bottom: 14px; left: 0; width: 72px;}
+.rail-model {font-size: .62rem; line-height: 1.25; color: #8B9096; text-align: center; word-break: break-all;
+    padding: 0 4px;}
 .link-prefix {font-size: .78rem; color: #9AA3AD; padding-top: .35rem; white-space: nowrap;}
 button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .15rem; min-height: 1.6rem;
                                              font-size: .82rem;}
@@ -293,13 +322,15 @@ def page_review_queue(key_ok):
         fields = assessment_fields(report)
 
         section("Actions")
-        b1, b2 = st.columns(2)
-        if b1.button("Assess with AI", key="assess", disabled=not key_ok):
+        buttons = st.container(horizontal=True, horizontal_alignment="left", gap="small")
+        assess = buttons.button("Assess with AI", key="assess", disabled=not key_ok)
+        confirm = buttons.button("Confirm", key="confirm", type="primary")
+        if assess:
             with st.spinner("Asking the model..."):
                 run_action(ai.assess_fault, rid,
                            success=lambda o: f"{rid}: proposal stored, status Proposed. Review it, then Confirm.")
             st.rerun()
-        if b2.button("Confirm", key="confirm", type="primary"):
+        if confirm:
             run_action(actions.confirm_assessment, rid, fields,
                        success=lambda o: f"{rid} Confirmed. Implicated build: {o['implicated_build'] or 'none'}.")
             st.rerun()
@@ -530,6 +561,7 @@ def neighborhood_graph(object_type, object_id):
         st.graphviz_chart(neighborhood_dot(nb, current))
     else:
         size = {0: 24, 1: 15, 2: 10}
+        pos = graph_layout.radial_layout(nb)  # fixed positions; physics stays off, so nothing moves
         # No node `title`: the component opens a node's title as a URL on double-click.
         nodes = []
         for n in nb["nodes"]:
@@ -537,18 +569,21 @@ def neighborhood_graph(object_type, object_id):
             ring = "#E6E8EB" if n["id"] == current else TYPE_COLORS[n["type"]]
             nodes.append(GraphNode(
                 id=n["id"], label=node_label(n), size=size[n["hop"]], shape="dot",
+                x=pos[n["id"]][0], y=pos[n["id"]][1],
                 color={"background": fill, "border": ring,
                        "highlight": {"background": fill, "border": "#E6E8EB"},
                        "hover": {"background": fill, "border": "#E6E8EB"}},
                 borderWidth=3 if n["id"] == current else 1,
-                font={"color": "#D5D8DC", "size": 12 if n["hop"] < 2 else 10, "strokeWidth": 0},
+                font={"color": "#D5D8DC", "size": 15 if n["hop"] < 2 else 13, "strokeWidth": 0},
             ))
         edges = [GraphEdge(source=e["source"], target=e["target"], label=e["label"],
-                           color="#6B7178",
-                           font={"color": "#9AA0A6", "size": 9, "strokeWidth": 0})
+                           color="#6B7178", smooth=False,
+                           font={"color": "#9AA0A6", "size": 12, "strokeWidth": 0, "background": "#1A1C1F"})
                  for e in nb["edges"]]
-        clicked = agraph(nodes=nodes, edges=edges,
-                         config=GraphConfig(height=420, width="100%", directed=True, physics=True, hierarchical=False))
+        config = GraphConfig(height=420, directed=True, physics=False, hierarchical=False,
+                             interaction={"dragView": True, "zoomView": True, "dragNodes": True})
+        config.width = "100%"  # Config would turn a width into "<width>px"
+        clicked = agraph(nodes=nodes, edges=edges, config=config)
         # The component keeps returning its last click; act on each click once per selected object.
         handled = st.session_state.setdefault("graph_handled", {})
         if clicked and clicked != current and handled.get(current) != clicked:
@@ -588,7 +623,7 @@ def page_explorer():
     if trail:
         link_row([(t, i, f"{i}") for t, i in trail], "trail", prefix="Visited:")
 
-    st.subheader(f"{object_type} · {object_id}")
+    st.subheader(f"{object_type} · {object_id}", anchor=False)
     obj = queries.get_object(object_type, object_id)
     status = next((obj[k] for k in STATUS_FIELDS if k in obj), None)
     if status:
@@ -661,7 +696,7 @@ def explorer_actions(object_type, object_id):
                         (f" · AI recommendation: {pill_html(rec['recommendation'])}" if rec else ""),
                         unsafe_allow_html=True)
             reason = st.text_area("Reason", value=ai_reason, key=f"ex_reason:{hid}:{rid}")
-            b1, b2, _ = st.columns([1, 1, 2])
+            b1 = b2 = st.container(horizontal=True, horizontal_alignment="left", gap="small")
             if "apply_hold" in kinds and b1.button("Apply hold", key=f"ex_apply:{hid}:{rid}", type="primary"):
                 source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
                 run_action(actions.apply_hold, hid, rid, reason, source,
@@ -751,6 +786,33 @@ def page_evals():
 
 # ---------------------------------------------------------------- main
 
+def go_to(page):
+    st.session_state["page"] = page
+
+
+def icon_rail():
+    """Narrow sidebar: one icon button per page (name as tooltip, active page in the accent colour),
+    with the model and Reset demo pinned at the bottom. Returns the current page."""
+    page = st.session_state.setdefault("page", PAGES[0])
+    with st.sidebar:
+        with st.container(key="rail"):
+            for name in PAGES:
+                st.button("", key=f"nav:{name}", icon=PAGE_ICONS[name], help=name, on_click=go_to, args=(name,),
+                          type="primary" if name == page else "tertiary")
+        with st.container(key="rail_bottom"):
+            if st.button("", key="reset", icon=":material/restart_alt:", type="tertiary",
+                         help="Reset demo: rebuild the data from the CSVs. Eval results are kept."):
+                pipeline.build_db(db_path=DB_PATH)
+                st.session_state.clear()
+                st.session_state["page"] = PAGES[0]
+                flash("success", "Demo reset to the start state.")
+                st.rerun()
+            short = MODEL.replace("claude-", "claude-<br>", 1)
+            st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'>{short}</div>",
+                        unsafe_allow_html=True)
+    return page
+
+
 def main():
     st.set_page_config(page_title="USV Readiness Desk", layout="wide")
     if not os.path.exists(DB_PATH):
@@ -759,20 +821,12 @@ def main():
     st.markdown(STYLE, unsafe_allow_html=True)
     apply_pending_open()
     key_ok = bool(api_key())
-    with st.sidebar:
-        page = st.radio("Page", PAGES, key="page")
-        st.caption(f"Model: {MODEL}")
-        if not key_ok:
-            st.warning("ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works.")
-        if st.button("Reset demo", key="reset"):
-            pipeline.build_db(db_path=DB_PATH)
-            st.session_state.clear()
-            flash("success", "Demo reset to the start state.")
-            st.rerun()
-        st.caption("Reset rebuilds the data from the CSVs. Eval results are kept.")
+    page = icon_rail()
 
     st.title(HEADER)
     st.header(page)
+    if not key_ok:
+        st.warning("ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works.")
     show_flash()
     if page == "Review queue":
         page_review_queue(key_ok)

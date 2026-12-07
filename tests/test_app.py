@@ -39,7 +39,7 @@ def app(conn, db_path, tmp_path, monkeypatch):
 
 
 def render(at, page):
-    at.sidebar.radio(key="page").set_value(page).run()
+    at.sidebar.button(key=f"nav:{page}").click().run()
     assert not at.exception, [e.value for e in at.exception]
     return [d.value for d in at.dataframe]
 
@@ -64,3 +64,21 @@ def test_no_table_on_any_page_displays_floats(app):
     # row counts, ai_log, eval results.
     assert seen == 8
 
+
+
+def test_icon_rail(app):
+    """One icon button per page, page name as tooltip, active page highlighted; Reset at the bottom."""
+    icons = {}
+    for page in PAGES:
+        render(app, page)
+        rail = {b.key: b for b in app.sidebar.button if b.key and b.key.startswith("nav:")}
+        assert list(rail) == [f"nav:{p}" for p in PAGES]
+        assert all(b.label == "" and b.help == b.key[4:] for b in rail.values())
+        assert [k for k, b in rail.items() if b.proto.type == "primary"] == [f"nav:{page}"]
+        assert app.session_state["page"] == page
+        assert app.header[0].value == page
+        icons = {k: b.proto.icon for k, b in rail.items()}
+    assert all(i.startswith(":material/") for i in icons.values()) and len(set(icons.values())) == len(PAGES)
+    reset = app.sidebar.button(key="reset")
+    assert reset.help.startswith("Reset demo") and reset.proto.icon == ":material/restart_alt:"
+    assert any("claude-sonnet-5-5" in m.value.replace("<br>", "") for m in app.sidebar.markdown)

@@ -46,7 +46,7 @@ python evals.py           # 30 model calls; prints run-level and report-level pa
 | Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |
 | Evals | The latest `python evals.py` run: run-level and report-level pass rates and per-report results. |
 
-**Reset demo** (sidebar) rebuilds the data from the CSVs. Eval results are kept.
+Pages are chosen from the icon rail on the left (hover an icon for the page name). **Reset demo** is the circular-arrow icon at the bottom of the rail; it rebuilds the data from the CSVs and keeps eval results. The model name sits under it.
 
 ## Demo script
 
@@ -84,6 +84,7 @@ R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up 
 | `actions.py` | The four writes: confirm assessment, apply hold, reject hold, reassign sortie |
 | `ai.py` | The two model functions; prompts loaded verbatim from `aip_prompts.md` |
 | `app.py` | Streamlit UI |
+| `graph_layout.py` | Fixed radial layout for the Explorer's neighborhood graph |
 | `evals.py` | Labeled evals |
 | `tests/` | pytest suite; each test builds a fresh db from the real CSVs |
 | `.streamlit/config.toml` | Dark theme (neutral grays, one muted blue accent, compact type) |

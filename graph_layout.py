@@ -1,0 +1,66 @@
+"""Fixed radial layout for the Explorer's neighborhood graph (pure; no Streamlit).
+
+The graph is drawn with physics off, so nodes stay exactly where this puts them:
+the selected object in the center, its directly linked objects evenly spaced on an inner ring,
+and second-hop objects (a build's hulls' sorties) fanned out beyond their parent hull.
+Spokes in different directions keep edge labels apart.
+"""
+import math
+
+MIN_RING = 150      # inner ring radius (px, before the viewer fits the drawing to its frame)
+PER_NODE = 30       # inner ring grows with the number of linked objects
+OUTER_STEP = 150    # distance from a hull to its sorties
+FAN_DEG = 30        # max angle between sibling sorties of one hull
+
+
+def radial_layout(nb: dict) -> dict:
+    """{node_id: (x, y)} for a queries.neighborhood() result."""
+    nodes = nb["nodes"]
+    center = next(n["id"] for n in nodes if n["hop"] == 0)
+    ring = [n["id"] for n in nodes if n["hop"] == 1]
+    outer = [n["id"] for n in nodes if n["hop"] == 2]
+    pos = {center: (0.0, 0.0)}
+    if not ring:
+        return pos
+
+    r1 = max(MIN_RING, PER_NODE * len(ring))
+    step = 360 / len(ring)
+    # Start so that two nodes sit left and right and the first of several sits top-right:
+    # labels on near-horizontal spokes read best.
+    start = 0.0 if len(ring) <= 2 else -90 + step / 2
+    angle = {}
+    for i, nid in enumerate(ring):
+        a = start + i * step
+        if len(ring) == 1:
+            a = 0.0
+        angle[nid] = a
+        pos[nid] = _polar(r1, a)
+
+    # Second hop: each outer node hangs off the ring node it is linked to.
+    children = {}
+    for e in nb["edges"]:
+        for a, b in ((e["source"], e["target"]), (e["target"], e["source"])):
+            if a in outer and b in angle:
+                children.setdefault(b, [])
+                if a not in children[b]:
+                    children[b].append(a)
+    r2 = r1 + OUTER_STEP
+    for parent, kids in children.items():
+        fan = min(FAN_DEG, step * 0.9 / max(1, len(kids)))
+        for j, kid in enumerate(sorted(kids)):
+            pos[kid] = _polar(r2, angle[parent] + (j - (len(kids) - 1) / 2) * fan)
+    return pos
+
+
+def edge_label_points(nb: dict, pos: dict) -> list[tuple[str, float, float]]:
+    """(label, x, y) at each edge's midpoint, where the viewer draws edge labels."""
+    out = []
+    for e in nb["edges"]:
+        (x1, y1), (x2, y2) = pos[e["source"]], pos[e["target"]]
+        out.append((e["label"], (x1 + x2) / 2, (y1 + y2) / 2))
+    return out
+
+
+def _polar(r, deg):
+    t = math.radians(deg)
+    return (round(r * math.cos(t), 1), round(r * math.sin(t), 1))
