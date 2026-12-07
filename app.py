@@ -3,6 +3,7 @@
 Reads through queries.py; writes only by calling actions.py and ai.py.
 Run with `streamlit run app.py`.
 """
+import hmac
 import html
 import json
 import os
@@ -21,6 +22,7 @@ import evals
 import graph_layout
 import pipeline
 import queries
+import replay
 import sessions
 from config import DB_PATH, DEFAULT_DECIDER, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
@@ -176,10 +178,13 @@ def show_flash():
         getattr(st, kind)(message)
 
 
-def run_action(fn, *args, success=None):
+def run_action(fn, *args, success=None, **kwargs):
     """Call an action or AI function; report its error instead of crashing. Returns True on success."""
     try:
-        out = fn(*args)
+        out = fn(*args, **kwargs)
+    except ai.NoRecording:
+        flash("info", f"{replay.NO_RECORDING}: there is no recorded response for this request.")
+        return False
     except (actions.ActionError, ai.AIError, queries.QueryError) as e:
         flash("error", str(e))
         return False
@@ -369,7 +374,7 @@ def page_review_queue(key_ok):
         proposed = report["review_status"] == "Proposed"
         st.subheader("Assessment")
         if proposed:
-            st.caption("Proposed by AI, not confirmed")
+            st.caption("Proposed by AI, not confirmed" + recorded_note("assess_fault", rid))
         else:
             st.caption("Unreviewed. Assess with AI, or fill in the fields and confirm.")
         fields = assessment_fields(report)
@@ -380,7 +385,7 @@ def page_review_queue(key_ok):
         confirm = buttons.button("Confirm", key="confirm", type="primary")
         if assess:
             with st.spinner("Asking the model..."):
-                run_action(ai.assess_fault, rid,
+                run_action(ai.assess_fault, rid, client=ai_client(),
                            success=lambda o: f"{rid}: proposal stored, status Proposed. Review it, then Confirm.")
             st.session_state["queue_select"] = rid
             st.rerun()
@@ -454,9 +459,11 @@ def page_exposure(key_ok):
     exposure = queries.get_exposure(rid)
     head, button = st.columns([3, 1])
     head.subheader(f"Exposed hulls ({len(exposed)})")
+    if exposure and exposure["model"].endswith("(recorded)"):
+        head.caption(RECORDED)
     if button.button("Explain exposure with AI", key="explain", disabled=not key_ok or not exposed):
         with st.spinner("Asking the model..."):
-            run_action(ai.explain_exposure, rid, success="Recommendations saved.")
+            run_action(ai.explain_exposure, rid, client=ai_client(), success="Recommendations saved.")
         st.rerun()
 
     if not exposed:
@@ -547,7 +554,7 @@ def related_panel(rid, report, build, key_ok, who):
     head.subheader(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
     if button.button("Find related reports with AI", key="find_related", disabled=not key_ok or not candidates):
         with st.spinner("Asking the model..."):
-            run_action(ai.find_related, rid,
+            run_action(ai.find_related, rid, client=ai_client(),
                        success=lambda o: f"{len(o['related'])} related report(s) proposed. Confirm or reject each.")
         st.rerun()
     if not candidates:
@@ -571,6 +578,8 @@ def related_panel(rid, report, build, key_ok, who):
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
                "was closed at the time. The model only proposes which ones describe the same symptom, quoting the "
                "words; a person confirms or rejects each link.")
+    if related and related["model"].endswith("(recorded)"):
+        st.caption(f"AI matches: {RECORDED}")
     if related is None:
         st.caption("AI matches: not requested yet.")
         return
@@ -1192,7 +1201,8 @@ def icon_rail():
         with st.container(key="rail_bottom"):
             if st.button("", key="reset", icon=":material/restart_alt:", type="tertiary",
                          help="Reset demo: rebuild the data from the CSVs. Eval results are kept."):
-                keep = {"epoch": st.session_state.get("epoch", 0) + 1}  # every value widget gets a new key (see vkey)
+                keep = {"epoch": st.session_state.get("epoch", 0) + 1,  # every value widget gets a new key (see vkey)
+                        "live_unlocked": st.session_state.get("live_unlocked", False)}
                 if session_mode():
                     keep["_session_db"] = sessions.reset_session_db(pristine_db(), st.session_state["_session_db"])
                 else:
@@ -1202,17 +1212,84 @@ def icon_rail():
                 st.session_state["page"] = PAGES[0]
                 flash("success", "Demo reset to the start state.")
                 st.rerun()
+            live_ai_control()
             short = MODEL.replace("claude-", "claude-<br>", 1)
             st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'>{short}</div>",
                         unsafe_allow_html=True)
     return page
 
 
-# ---------------------------------------------------------------- per-session data (public hosting)
+# ---------------------------------------------------------------- public demo and per-session data
+
+RECORDED = "Recorded AI response"
+
+
+def _explicit(name):
+    value = config.setting(name)
+    return None if value is None or value == "" else config.flag(name)
+
+
+def demo_mode() -> bool:
+    """Public demo: AI buttons replay recorded responses. On when DEMO_MODE says so; otherwise on when no
+    API key is configured, or when an access password is (a hosted app with a key)."""
+    explicit = _explicit("DEMO_MODE")
+    if explicit is not None:
+        return explicit
+    return not api_key() or bool(config.setting("ACCESS_PASSWORD"))
+
 
 def session_mode() -> bool:
-    """Each browser session works on its own copy of the start-state db (off for local use)."""
-    return config.flag("SESSION_DB", False)
+    """Each browser session works on its own copy of the start-state db: with the public demo, or when
+    SESSION_DB says so. Off for local use."""
+    explicit = _explicit("SESSION_DB")
+    return demo_mode() if explicit is None else explicit
+
+
+def live_ai() -> bool:
+    """May this session call Claude? Locally whenever a key exists; in the demo only after unlocking."""
+    if not api_key():
+        return False
+    return not demo_mode() or st.session_state.get("live_unlocked", False)
+
+
+@st.cache_resource(show_spinner=False)
+def _recordings() -> dict:
+    return replay.load()
+
+
+def ai_client():
+    """The client for AI buttons: None (live, the default) or the recordings."""
+    return None if live_ai() else replay.ReplayClient(_recordings())
+
+
+def recorded_note(function, report_id) -> str:
+    model = queries.ai_model(function, report_id)
+    return f" · {RECORDED}" if model and model.endswith("(recorded)") else ""
+
+
+def unlock_live_ai():
+    password = str(config.setting("ACCESS_PASSWORD") or "")
+    entered = st.session_state.get("access_pw", "") or ""
+    if password and hmac.compare_digest(entered.encode("utf-8"), password.encode("utf-8")):
+        st.session_state["live_unlocked"] = True
+        flash("success", "Live AI is on for this session.")
+    else:
+        flash("error", "Wrong access password.")
+    st.session_state["access_pw"] = ""
+
+
+def live_ai_control():
+    """Rail control: unlock live AI with the access password (only when a key and a password exist)."""
+    if not (demo_mode() and api_key() and config.setting("ACCESS_PASSWORD")):
+        return
+    unlocked = st.session_state.get("live_unlocked", False)
+    with st.popover("", icon=":material/lock_open:" if unlocked else ":material/lock:",
+                    help="Live AI is on" if unlocked else "Live AI: enter the access password"):
+        if unlocked:
+            st.caption("Live AI is on for this session.")
+        else:
+            st.text_input("Access password", type="password", key="access_pw")
+            st.button("Unlock live AI", key="unlock", on_click=unlock_live_ai)
 
 
 @st.cache_resource(show_spinner=False)
@@ -1259,12 +1336,17 @@ def main():
 
     st.markdown(STYLE, unsafe_allow_html=True)
     apply_pending_open()
-    key_ok = bool(api_key())
+    demo = demo_mode()
+    key_ok = demo or bool(api_key())  # in the demo the AI buttons replay recordings
     page = icon_rail()
 
     st.title(HEADER)
     st.header(page)
-    if not key_ok:
+    if demo and not live_ai():
+        st.info(f"Public demo: the AI buttons replay real Claude responses recorded for the scripted demo, marked "
+                f"\"{RECORDED}\". For anything else: {replay.NO_RECORDING}. Your changes are visible only to you; "
+                "Reset starts over.")
+    elif not key_ok:
         st.warning("ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works.")
     show_flash()
     if page in ("Review queue", "Object view"):

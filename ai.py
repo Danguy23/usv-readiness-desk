@@ -18,6 +18,7 @@ import anthropic
 
 import actions
 import queries
+import replay
 from config import MODEL, SUBSYSTEMS, api_key, connect
 
 PROMPTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aip_prompts.md")
@@ -30,6 +31,15 @@ MAX_TOKENS = 16000
 
 class AIError(Exception):
     pass
+
+
+class NoRecording(AIError):
+    """Demo mode: no recorded response exists for this request (and live AI is off)."""
+
+
+def model_label(client) -> str:
+    """What ai_log and the run tables record as the model: marked when the reply was a recording."""
+    return f"{MODEL} (recorded)" if getattr(client, "recorded", False) else MODEL
 
 
 @contextmanager
@@ -219,11 +229,11 @@ def get_client():
     return anthropic.Anthropic(api_key=key)
 
 
-def _log(c, function, report_id, attempt, outcome, detail=None):
+def _log(c, function, report_id, attempt, outcome, detail=None, model=MODEL):
     c.execute(
         "INSERT INTO ai_log (created_at, function, report_id, model, attempt, outcome, detail)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (_now(c), function, report_id, MODEL, attempt, outcome, detail),
+        (_now(c), function, report_id, model, attempt, outcome, detail),
     )
     c.commit()
 
@@ -246,39 +256,43 @@ def _call_validated(client, c, function, report_id, system, user, validate):
         "messages": [{"role": "user", "content": user}],
     }
     errors = []
+    model = model_label(client)
+    log = lambda *a: _log(c, function, report_id, *a, model=model)
     for attempt in (1, 2):
         try:
             response = client.messages.create(**request)
+        except replay.NoRecording as e:
+            raise NoRecording(str(e)) from None
         except anthropic.APIError as e:
             detail = f"{type(e).__name__}: {e}"
-            _log(c, function, report_id, attempt, "api_error", detail)
+            log(attempt, "api_error", detail)
             errors.append(detail)
             continue
         try:
             text = _reply_text(response)
         except ValueError as e:
-            _log(c, function, report_id, attempt, "api_error", str(e))
+            log(attempt, "api_error", str(e))
             errors.append(str(e))
             continue
         try:
             obj, trailing = parse_json_reply(text)
         except (json.JSONDecodeError, ValueError) as e:
             detail = f"{e}; reply: {text[:500]}"
-            _log(c, function, report_id, attempt, "invalid_json", detail)
+            log(attempt, "invalid_json", detail)
             errors.append(f"invalid JSON ({e})")
             continue
         if trailing:  # tolerated: the first JSON object is the answer
-            _log(c, function, report_id, attempt, "trailing_text", f"{len(trailing)} characters dropped: {trailing[:300]}")
+            log(attempt, "trailing_text", f"{len(trailing)} characters dropped: {trailing[:300]}")
         obj, dropped = drop_extra_keys(obj, function)
         if dropped:  # tolerated: unknown keys are ignored, required ones are still checked
-            _log(c, function, report_id, attempt, "extra_keys", "dropped " + ", ".join(dropped))
+            log(attempt, "extra_keys", "dropped " + ", ".join(dropped))
         problems = validate(obj)
         if problems:
             detail = "; ".join(problems) + f"; reply: {text[:500]}"
-            _log(c, function, report_id, attempt, "invalid_fields", detail)
+            log(attempt, "invalid_fields", detail)
             errors.append("invalid fields (" + "; ".join(problems) + ")")
             continue
-        _log(c, function, report_id, attempt, "ok", text[:2000])
+        log(attempt, "ok", text[:2000])
         return obj, attempt
     raise AIError(f"{function} failed twice for {report_id}: " + " | ".join(errors))
 
@@ -405,13 +419,13 @@ def explain_exposure(report_id: str, client=None, conn=None) -> dict:
             hid = h["hull_id"].strip()
             if hid not in exposed_ids:
                 result["dropped"].append(hid)
-                _log(c, "explain_exposure", report_id, attempt, "dropped_hull", f"{hid} is not in the computed list")
+                _log(c, "explain_exposure", report_id, attempt, "dropped_hull", f"{hid} is not in the computed list", model=model_label(client))
             elif hid not in recs:  # duplicates: keep the first
                 recs[hid] = {"recommendation": h["recommendation"], "reason": h["reason"].strip()}
         for hid in exposed_ids:
             if hid not in recs:
                 result["missing"].append(hid)
-                _log(c, "explain_exposure", report_id, attempt, "missing_hull", f"{hid} had no recommendation")
+                _log(c, "explain_exposure", report_id, attempt, "missing_hull", f"{hid} had no recommendation", model=model_label(client))
 
         clearing = obj["clearing_evidence"].strip()
         with c:
@@ -419,7 +433,7 @@ def explain_exposure(report_id: str, client=None, conn=None) -> dict:
             c.execute(
                 "INSERT OR REPLACE INTO exposure_run (report_id, build_version, clearing_evidence, model, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (report_id, build["version"], clearing, MODEL, _now(c)),
+                (report_id, build["version"], clearing, model_label(client), _now(c)),
             )
             c.executemany(
                 "INSERT INTO exposure_recommendation (report_id, hull_id, recommendation, reason) VALUES (?, ?, ?, ?)",
@@ -481,7 +495,7 @@ def propose_related(report_id: str, build_version=None, client=None, conn=None) 
             rid = r["report_id"].strip()
             if rid not in known:
                 result["dropped"].append(rid)
-                _log(c, "find_related", report_id, attempt, "dropped_report", f"{rid} is not in the computed list")
+                _log(c, "find_related", report_id, attempt, "dropped_report", f"{rid} is not in the computed list", model=model_label(client))
             elif rid not in result["related"]:  # duplicates: keep the first
                 result["related"][rid] = r["matching_words"].strip()
     return result
@@ -491,13 +505,14 @@ def find_related(report_id: str, client=None, conn=None) -> dict:
     """Function 3 for a confirmed software-cause report. Saves the filtered proposals; links nothing.
     A person confirms or rejects each proposed link through an action."""
     with _conn(conn) as c:
+        client = client or get_client()
         result = propose_related(report_id, client=client, conn=c)
         with c:
             c.execute("DELETE FROM related_proposal WHERE report_id = ?", (report_id,))
             c.execute(
                 "INSERT OR REPLACE INTO related_run (report_id, build_version, notes, model, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (report_id, result["build_version"], result["notes"], MODEL, _now(c)),
+                (report_id, result["build_version"], result["notes"], model_label(client), _now(c)),
             )
             c.executemany(
                 "INSERT INTO related_proposal (report_id, related_id, matching_words) VALUES (?, ?, ?)",

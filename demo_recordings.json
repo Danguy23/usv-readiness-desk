@@ -1,0 +1,63 @@
+{
+ "note": "Real Claude responses recorded for the public demo by tools/record_demo.py. Replayed only for byte-identical requests; anything else shows 'Live AI is off in the public demo'.",
+ "model": "claude-sonnet-5-5",
+ "recorded_on": "2026-12-07",
+ "recordings": [
+  {
+   "function": "assess_fault",
+   "report_id": "R-0060",
+   "case": "Review queue / Object view: Assess with AI",
+   "request_key": "273030111f8e9d612d57030daa01105d65b8e78aa0ae1da34b33f74625ef70fd",
+   "reply": "{\"subsystem\": \"Autonomy\", \"severity\": 3, \"software_cause\": true, \"rationale\": \"The report says \\\"nav froze right at comms switchover to satcom\\\" and \\\"DIW ~8 min in SS5\\\", with recovery only after \\\"cycled autonomy stack remote\\\", which is navigation control loss lasting minutes that needed intervention and clears on a software restart. The history of 6 comms dropouts and R-0055's \\\"nav paused a sec\\\" on link drops suggests the autonomy handles link loss or switchover poorly, so other boats on the same build could freeze the same way, while \\\"hull and thrusters look fine\\\" argues against a physical cause.\"}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "assess_fault",
+   "report_id": "R-0058",
+   "case": "Review queue / Object view: Assess with AI",
+   "request_key": "539308be7dcd5552ec4f4d1b4ef72d283903f401be1226b3611278609e24aee6",
+   "reply": "{\"subsystem\": \"Propulsion\", \"severity\": 2, \"software_cause\": false, \"rationale\": \"The report says \\\"stbd thrutser temp alarm agn, ran reduced rpm rest of sortie\\\", so the starboard thruster overheated again and the boat could still sail with limited power (degraded). \\\"Same as last wk\\\" suggests a recurring physical issue such as a cooling, wear or bearing problem, and none of the history (charger fault, cracked antenna mount, GNSS multipath) points to a software cause; the report is brief, so this is a best estimate.\"}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "assess_fault",
+   "report_id": "R-0057",
+   "case": "Review queue / Object view: Assess with AI",
+   "request_key": "aed4a0c5e511be836fdb92b1a85ca96c5f64553a0fb558b921c899512ca387e5",
+   "reply": "{\"subsystem\": \"Hull/Mechanical\", \"severity\": 2, \"software_cause\": false, \"rationale\": \"The report cites a \\\"small seep at shaft seal\\\" and a \\\"bilge pump running longer than normal\\\", which points to a worn or leaking physical seal rather than software. The operator's note to \\\"monitor\\\" and the absence of other faults in the last 14 days suggest the boat can still sail but with limits, since ingress could worsen; the 7 comms dropouts are not linked to this report in the inputs.\"}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "assess_fault",
+   "report_id": "R-0056",
+   "case": "Review queue / Object view: Assess with AI",
+   "request_key": "f30b6c79889fef3cabecfd94fa5013181c7854f7f30cb148222a73b586419d83",
+   "reply": "{\"subsystem\": \"Propulsion\", \"severity\": 2, \"software_cause\": false, \"rationale\": \"The report says the port thruster was \\\"grinding at low rpm\\\" and was \\\"fouled w/ line & kelp, cleared\\\", which points to a physical obstruction and not a software build fault. The same fault was logged earlier as R-0052 (likely a duplicate or recurrence), and since the thruster was cleared and no loss of propulsion is described, I rate it as degraded (severity 2) with limited impact.\"}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "explain_exposure",
+   "report_id": "R-0060",
+   "case": "Explain exposure before any same-symptom link",
+   "request_key": "cd1ff18ec02d41fc5dc8235a16adc09c1902c4e4331c474258d262107b754091",
+   "reply": "{\"hulls\": [{\"hull_id\": \"USV-03\", \"recommendation\": \"Hold\", \"reason\": \"Tomorrow's sortie S-005 is in Offshore Box A at sea state 5, which matches both conditions of the confirmed USV-11 nav freeze at satcom switchover.\"}, {\"hull_id\": \"USV-05\", \"recommendation\": \"Monitor\", \"reason\": \"It has no confirmed reports of its own, and tomorrow's Harbor sortie at sea state 1 matches neither the area nor the sea state in the pattern.\"}, {\"hull_id\": \"USV-07\", \"recommendation\": \"Monitor\", \"reason\": \"It has no confirmed reports of its own and no sortie tomorrow, so it has no mission conditions that could match the pattern.\"}, {\"hull_id\": \"USV-09\", \"recommendation\": \"Hold\", \"reason\": \"It has no confirmed reports of its own, but tomorrow's sortie S-006 is at sea state 5, which matches the pattern; the area (Box B) differs, and one report cannot show whether area or sea state matters, so I am treating the sea state match as enough.\"}, {\"hull_id\": \"USV-12\", \"recommendation\": \"Monitor\", \"reason\": \"It has no confirmed reports of its own and no sortie tomorrow, so it has no mission conditions that could match the pattern.\"}], \"clearing_evidence\": \"Repeated nav-comms handoffs and satcom failovers on build 4.3.0, including in Offshore Box A at sea state 5, that complete with no nav freeze would clear it; so would a root-cause fix in a new build that passes the same switchover test under those conditions.\"}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "find_related",
+   "report_id": "R-0060",
+   "case": "Find related reports",
+   "request_key": "c97ee77dbe066fe2ece43f51fd1ce726a7dee1a925d53501b8cec64d929c024c",
+   "reply": "{\"notes\":\"Confirmed symptom: nav froze at the comms handoff to satcom, recovered after an autonomy restart. R-0050 matches: nav froze at the LOS-to-satcom handoff and recovered after an autonomy package restart. R-0042 matches as a milder form: a brief nav hold during a comms handoff that recovered on its own. R-0055 matches: link dropped and nav paused for a second each time. It is milder, and the report does not mention a handoff, but the nav pause when the link dropped is the same faulty behavior. R-0061 shares the link drops but nav held track fine, and the cause was a loose antenna mount, so no match. The remaining reports describe other problems (bilge, camera, battery, thruster, GNSS, heading, AIS, scrape).\",\"related\":[{\"report_id\":\"R-0050\",\"matching_words\":\"nav froze and went to loiter 6 min, came back after autonomy pkg restart\"},{\"report_id\":\"R-0042\",\"matching_words\":\"brief nav hold during comms handoff\"},{\"report_id\":\"R-0055\",\"matching_words\":\"each time nav paused a sec\"}]}",
+   "stop_reason": "end_turn"
+  },
+  {
+   "function": "explain_exposure",
+   "report_id": "R-0060",
+   "case": "Explain exposure after confirming R-0042, R-0050, R-0055",
+   "request_key": "b8b550592fd863241b783dd9e4961fef12bfda22e03b08c7fda2ba67ee29254b",
+   "reply": "{\"hulls\": [\n{\"hull_id\": \"USV-03\", \"recommendation\": \"Hold\", \"reason\": \"No confirmed reports of its own, but tomorrow's sortie S-005 in Offshore Box A at sea state 5 matches the conditions of the confirmed R-0060 failure (Offshore Box A, SS5).\"},\n{\"hull_id\": \"USV-05\", \"recommendation\": \"Monitor\", \"reason\": \"It has no confirmed same-symptom reports, and tomorrow's Harbor, sea state 1 sortie falls outside every operating area and sea state (SS3-5) in the pattern.\"},\n{\"hull_id\": \"USV-07\", \"recommendation\": \"Hold\", \"reason\": \"It has already shown the fault twice (R-0042 and R-0050, both nav freezes or holds at comms handoff), so its own history makes it a Hold candidate even with no sortie tomorrow.\"},\n{\"hull_id\": \"USV-09\", \"recommendation\": \"Hold\", \"reason\": \"No confirmed reports of its own, but tomorrow's sortie S-006 in Offshore Box B at sea state 5 matches the conditions of confirmed report R-0050 (Offshore Box B, SS5).\"},\n{\"hull_id\": \"USV-12\", \"recommendation\": \"Monitor\", \"reason\": \"It has no confirmed same-symptom reports and no sortie tomorrow, so neither its history nor tomorrow's conditions point to the fault.\"}\n],\n\"clearing_evidence\": \"Clearing 4.3.0 would take a root-cause fix or rollback for the nav-comms handoff and satcom failover logic, verified by repeated LOS-to-satcom handoffs and failovers completing with no nav freeze or loiter across Inshore South, Offshore Box A and Offshore Box B at sea states 3-5, including on the hulls that have already shown the fault.\"\n}",
+   "stop_reason": "end_turn"
+  }
+ ]
+}

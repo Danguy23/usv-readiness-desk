@@ -383,6 +383,15 @@ def related_eval_results(run_id, conn=None) -> list[dict]:
             "SELECT * FROM related_eval_result WHERE run_id = ? ORDER BY candidate_id DESC, iteration", (run_id,)))
 
 
+def ai_model(function, report_id, conn=None) -> str | None:
+    """The model label of the latest successful call of a function for a report ("... (recorded)" for a
+    replayed recording), or None."""
+    with _conn(conn) as c:
+        row = c.execute("SELECT model FROM ai_log WHERE function = ? AND report_id = ? AND outcome = 'ok'"
+                        " ORDER BY log_id DESC LIMIT 1", (function, report_id)).fetchone()
+        return row[0] if row else None
+
+
 def related_dropped(report_id, conn=None) -> list[str]:
     """Report ids the model returned outside the computed list, in its latest find_related run."""
     return _dropped_since_ok("find_related", "dropped_report", report_id, conn)
