@@ -20,6 +20,8 @@ from config import DB_PATH, MODEL, api_key, connect
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LABELS_PATH = os.path.join(ROOT, "labels_draft.csv")
 SEEDS_PATH = os.path.join(ROOT, "seeds.txt")
+HISTORY_PATH = "eval_history.json"  # committed snapshot of the eval tables, shown by the hosted app
+HISTORY_TABLES = ["eval_run", "eval_result", "related_eval_run", "related_eval_result"]
 RELATED_REPORT = "R-0060"  # Function 3 eval: the confirmed report whose candidate set is scored
 SEED_MATCH = 0.8           # a report takes the tag of the seed story it matches at this similarity or more
 CSV_PATH = "evals_results.csv"
@@ -366,12 +368,49 @@ def _print_related(out, s, cands, rows):
         f"exact set in {s['iterations_exact']}/{s['iterations']} iterations")
 
 
+# ---------------------------------------------------------------- eval history snapshot
+
+def export_history(conn, path=os.path.join(ROOT, HISTORY_PATH)) -> dict:
+    """Write every eval run and result to a JSON file (for the hosted app, which has no local db)."""
+    import json
+    pipeline.ensure_eval_tables(conn)
+    data = {t: [dict(zip([d[0] for d in cur.description], row)) for row in cur.fetchall()]
+            for t in HISTORY_TABLES for cur in [conn.execute(f"SELECT * FROM {t} ORDER BY rowid")]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+    return {t: len(rows) for t, rows in data.items()}
+
+
+def import_history(conn, path) -> dict:
+    """Load an exported eval history into a db's eval tables (replacing rows with the same keys)."""
+    import json
+    pipeline.ensure_eval_tables(conn)
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    with conn:
+        for t in HISTORY_TABLES:
+            for row in data.get(t, []):
+                cols = list(row)
+                conn.execute(f"INSERT OR REPLACE INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                             [row[k] for k in cols])
+    return {t: len(data.get(t, [])) for t in HISTORY_TABLES}
+
+
 # ---------------------------------------------------------------- command line
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the labeled evals (Function 1 and Function 3).")
     parser.add_argument("--only", choices=["assess", "related"], help="run one suite only")
+    parser.add_argument("--export-history", action="store_true",
+                        help=f"no model calls: write the db's eval history to {HISTORY_PATH} (shown by the hosted app)")
     args = parser.parse_args(argv)
+    if args.export_history:
+        c = connect()
+        counts = export_history(c)
+        c.close()
+        print(f"Wrote {HISTORY_PATH}: " + ", ".join(f"{t} {n}" for t, n in counts.items()))
+        return
     if not api_key():
         sys.exit("ANTHROPIC_API_KEY is not set (environment or .env). Evals need the model.")
     if not pipeline.schema_current(DB_PATH):  # missing or built by an older version (eval rows are kept)

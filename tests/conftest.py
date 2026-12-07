@@ -23,3 +23,12 @@ def conn(db_path):
     c = config.connect(db_path)
     yield c
     c.close()
+
+
+@pytest.fixture(autouse=True)
+def local_mode(monkeypatch, tmp_path_factory):
+    """Tests run the app in local mode (one shared db, live AI) unless a test turns a hosting mode on.
+    Session copies, if any, go to a temp folder."""
+    monkeypatch.setenv("SESSION_DB", "false")
+    monkeypatch.setenv("DEMO_MODE", "false")
+    monkeypatch.setenv("USV_SESSION_DIR", str(tmp_path_factory.mktemp("sessions")))

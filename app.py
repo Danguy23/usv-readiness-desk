@@ -16,10 +16,12 @@ except ImportError:  # pragma: no cover
 
 import actions
 import ai
+import config
 import evals
 import graph_layout
 import pipeline
 import queries
+import sessions
 from config import DB_PATH, DEFAULT_DECIDER, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
 HEADER = "USV Readiness Desk (notional data)"
@@ -1190,10 +1192,13 @@ def icon_rail():
         with st.container(key="rail_bottom"):
             if st.button("", key="reset", icon=":material/restart_alt:", type="tertiary",
                          help="Reset demo: rebuild the data from the CSVs. Eval results are kept."):
-                pipeline.build_db(db_path=DB_PATH)
-                epoch = st.session_state.get("epoch", 0) + 1
+                keep = {"epoch": st.session_state.get("epoch", 0) + 1}  # every value widget gets a new key (see vkey)
+                if session_mode():
+                    keep["_session_db"] = sessions.reset_session_db(pristine_db(), st.session_state["_session_db"])
+                else:
+                    pipeline.build_db(db_path=DB_PATH)
                 st.session_state.clear()
-                st.session_state["epoch"] = epoch  # every value widget gets a new key (see vkey)
+                st.session_state.update(keep)
                 st.session_state["page"] = PAGES[0]
                 flash("success", "Demo reset to the start state.")
                 st.rerun()
@@ -1203,10 +1208,54 @@ def icon_rail():
     return page
 
 
+# ---------------------------------------------------------------- per-session data (public hosting)
+
+def session_mode() -> bool:
+    """Each browser session works on its own copy of the start-state db (off for local use)."""
+    return config.flag("SESSION_DB", False)
+
+
+@st.cache_resource(show_spinner=False)
+def _pristine_db() -> str:
+    return sessions.build_pristine()
+
+
+def pristine_db() -> str:
+    """Built once per server process: the start state plus the committed eval history.
+    Rebuilt if the temp file has gone."""
+    path = _pristine_db()
+    if not os.path.exists(path):
+        _pristine_db.clear()
+        path = _pristine_db()
+    return path
+
+
+def session_db_path():
+    """config.connect's resolver: this browser session's db, read from its session state."""
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+        if get_script_run_ctx() is None:
+            return None
+        return st.session_state.get("_session_db")
+    except Exception:
+        return None
+
+
+config.set_db_resolver(session_db_path)
+
+
+def ensure_db():
+    if session_mode():
+        path = st.session_state.get("_session_db")
+        if not path or not os.path.exists(path):
+            st.session_state["_session_db"] = sessions.new_session_db(pristine_db())
+    elif not pipeline.schema_current(DB_PATH):  # missing, or built by an older version: rebuild (evals kept)
+        pipeline.build_db(db_path=DB_PATH)
+
+
 def main():
     st.set_page_config(page_title="USV Readiness Desk", layout="wide")
-    if not pipeline.schema_current(DB_PATH):  # missing, or built by an older version: rebuild (evals kept)
-        pipeline.build_db(db_path=DB_PATH)
+    ensure_db()
 
     st.markdown(STYLE, unsafe_allow_html=True)
     apply_pending_open()
