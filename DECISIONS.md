@@ -112,7 +112,7 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - The graph `Config` width is set to "100%" after construction: the component turns a `width` argument into "<width>px".
 - Review queue: "Assess with AI" and "Confirm" sit side by side, left-aligned, in a horizontal container under the Actions heading (the Explorer's Apply/Reject hold buttons use the same pattern).
 
-## 5. Revision 4: Batch A from review/REVIEW.md
+## 5. Revision 4: Batch A from design review notes (not included in this repo)
 
 ### A1: review queue bugs
 - Reset bug reproduced in headless Chromium before fixing: pick R-0058, Reset, and the picker still showed R-0058 while the body showed R-0060; the next click acted on R-0058. Cause: the browser keeps a widget's last value under its key and sends it back on the next click, and clearing session state does not reach the browser.
@@ -252,5 +252,5 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 ### 5. Public-repo pass
 - Git history (all 33 commits, every diff) was searched for API keys and `.env` content: the real key from `.env` occurs 0 times; `.env` and `.streamlit/secrets.toml` were never tracked; the only `sk-ant-` strings are placeholders (`sk-ant-...` in README, PLAN and DEPLOY) and the test's dummy key in `tests/test_keys.py`. No commit message carries an attribution line.
 - `review/` and `.env` are not tracked and are git-ignored (as is `.streamlit/secrets.toml`).
-- Content findings were reported to the user rather than edited (see the batch report): references to the untracked `review/REVIEW.md`, the scratch-environment notes in DECISIONS.md, and commit metadata (author name and personal email on every commit).
+- Content findings were reported to the user rather than edited (see the batch report): references to design review notes that are not in the repo (since reworded), the scratch-environment notes in DECISIONS.md, and commit metadata (author name and personal email on every commit).
 - The README now opens with what the app is, that the data is notional, why it is built on open tools to mirror a Foundry / AIP workflow (AIP Developer Tier signups are paused), and placeholders for the live demo and video links. Its "without a key" sentence now describes the public demo.

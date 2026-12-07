@@ -1,4 +1,4 @@
-"""Review queue regressions found in review/REVIEW.md: Reset vs the picker, the stale picker label
+"""Review queue regressions: Reset vs the picker, the stale picker label
 after Assess, and the dead end after Confirm. Rendered with AppTest; no model calls (fake client)."""
 import os
 
