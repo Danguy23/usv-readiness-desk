@@ -98,7 +98,7 @@ def test_clear_build_lifts_remaining_holds_and_frees_its_hulls(conn):
 def test_a_new_software_report_implicates_a_cleared_build_again(conn):
     confirm_r0060(conn)
     actions.clear_build("4.3.0", "fixed", "CO (demo)", conn=conn)
-    actions.confirm_assessment("R-0050", dict(R0060_FIELDS), conn=conn)
+    actions.confirm_assessment("R-0057", dict(R0060_FIELDS), conn=conn)  # USV-12, also on 4.3.0
     b = queries.get_build("4.3.0", conn=conn)
     assert (b["status"], b["cleared_at"]) == ("Implicated", None)
 

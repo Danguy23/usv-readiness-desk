@@ -135,9 +135,9 @@ def test_hold_fails_when_already_held(conn):
     confirm_r0060(conn)
     actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
     # Second confirmed software report on the same build, so only the Held rule can fail.
-    actions.confirm_assessment("R-0055", {**R0060_FIELDS, "severity": 2}, conn=conn)
+    actions.confirm_assessment("R-0057", {**R0060_FIELDS, "severity": 2}, conn=conn)  # USV-12, also 4.3.0
     with pytest.raises(ActionError, match="already Held"):
-        actions.apply_hold("USV-03", "R-0055", "x", "Manual", conn=conn)
+        actions.apply_hold("USV-03", "R-0057", "x", "Manual", conn=conn)
 
 
 def test_hold_fails_on_duplicate_decision(conn):

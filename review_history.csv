@@ -1,0 +1,54 @@
+report_id,subsystem,severity,software_cause,rationale,confirmed_at
+R-0001,Hull/Mechanical,1,false,Cosmetic scrape from pier contact; no effect on the boat.,2026-11-13T10:05
+R-0002,Power,2,false,"Battery range short of plan; consumption or battery health, nothing points to software.",2026-11-13T12:46
+R-0003,Payload,2,false,Payload mast stuck part way; a manual reset cleared it.,2026-11-13T19:04
+R-0004,Positioning,2,false,Compass drift over the sortie; recalibrated.,2026-11-15T16:17
+R-0005,Propulsion,2,false,Starboard thruster overtemperature; sailed at reduced RPM.,2026-11-15T23:18
+R-0006,Payload,2,false,Payload mast stuck part way; a manual reset cleared it.,2026-11-15T23:42
+R-0008,Payload,2,false,Camera housing fogged; seal check needed. Hardware.,2026-11-16T13:08
+R-0009,Propulsion,2,false,Port thruster fouled with line and kelp; cleared.,2026-11-16T14:44
+R-0010,Positioning,1,false,Brief GNSS jump near the pier from multipath; no action.,2026-11-17T23:34
+R-0011,Hull/Mechanical,1,false,Cosmetic scrape from pier contact; no effect on the boat.,2026-11-18T15:45
+R-0012,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-18T18:39
+R-0013,Power,2,false,Dock charger fault left the boat at 60%; launch delayed.,2026-11-19T16:42
+R-0014,Payload,2,false,Payload mast stuck part way; a manual reset cleared it.,2026-11-19T17:44
+R-0015,Power,2,false,Dock charger fault left the boat at 60%; launch delayed.,2026-11-20T14:34
+R-0016,Hull/Mechanical,1,false,Cosmetic scrape from pier contact; no effect on the boat.,2026-11-21T11:29
+R-0018,Positioning,1,false,Brief GNSS jump near the pier from multipath; no action.,2026-11-21T12:04
+R-0019,Power,2,false,Cell imbalance on battery pack 2; pack swapped.,2026-11-22T16:37
+R-0021,Positioning,2,false,Compass drift over the sortie; recalibrated.,2026-11-23T09:05
+R-0022,Payload,2,false,Payload mast stuck part way; a manual reset cleared it.,2026-11-23T13:27
+R-0023,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-23T18:53
+R-0024,Comms,2,false,SATCOM loss traced to water in the RF connector; nav unaffected.,2026-11-24T15:14
+R-0025,Power,2,false,Cell imbalance on battery pack 2; pack swapped.,2026-11-24T17:35
+R-0026,Propulsion,2,false,Port thruster fouled with line and kelp; cleared.,2026-11-25T00:05
+R-0027,Hull/Mechanical,2,false,"Shaft seal seep; can sail, monitor the bilge.",2026-11-26T20:10
+R-0028,Comms,2,false,AIS stopped transmitting; a power cycle fixed it.,2026-11-26T21:17
+R-0029,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-26T23:28
+R-0030,Positioning,1,false,Brief GNSS jump near the pier from multipath; no action.,2026-11-27T21:43
+R-0031,Power,2,false,"Battery range short of plan; consumption or battery health, nothing points to software.",2026-11-28T12:22
+R-0032,Comms,3,false,Link and nav trouble in chop; the follow-up (R-0034) found a cracked antenna mount.,2026-11-29T11:00
+R-0033,Propulsion,2,false,Starboard thruster overtemperature; sailed at reduced RPM.,2026-11-28T23:09
+R-0034,Comms,3,false,"Cracked antenna mount, flexing in the chop; replaced.",2026-11-29T13:05
+R-0035,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-29T18:15
+R-0036,Positioning,2,false,Compass drift over the sortie; recalibrated.,2026-11-30T10:14
+R-0037,Positioning,1,false,Brief GNSS jump near the pier from multipath; no action.,2026-12-01T15:09
+R-0038,Payload,2,false,Camera housing fogged; seal check needed. Hardware.,2026-12-02T12:56
+R-0039,Comms,2,false,AIS stopped transmitting; a power cycle fixed it.,2026-12-03T14:51
+R-0040,Comms,2,false,AIS stopped transmitting; a power cycle fixed it.,2026-12-03T15:12
+R-0041,Hull/Mechanical,2,false,"Shaft seal seep; can sail, monitor the bilge.",2026-12-03T16:04
+R-0042,Autonomy,2,false,"Brief nav hold during a comms handoff that cleared on its own; logged as a one-off, no cause found.",2026-12-03T22:12
+R-0043,Payload,2,false,Camera housing fogged; seal check needed. Hardware.,2026-12-04T11:02
+R-0044,Power,2,false,Cell imbalance on battery pack 2; pack swapped.,2026-12-04T17:02
+R-0045,Power,2,false,"Battery range short of plan; consumption or battery health, nothing points to software.",2026-12-04T19:15
+R-0046,Propulsion,2,false,Starboard thruster overtemperature; sailed at reduced RPM.,2026-12-04T22:14
+R-0047,Power,2,false,"Battery range short of plan; consumption or battery health, nothing points to software.",2026-12-05T23:00
+R-0048,Hull/Mechanical,2,false,"Shaft seal seep; can sail, monitor the bilge.",2026-12-05T23:35
+R-0049,Power,2,false,Cell imbalance on battery pack 2; pack swapped.,2026-12-06T15:48
+R-0050,Autonomy,3,false,Nav froze 6 min at the LOS-to-satcom handoff and needed an autonomy restart; no hardware fault found. Closed as a one-off; watch for recurrence.,2026-12-07T06:40
+R-0051,Power,2,false,Dock charger fault left the boat at 60%; launch delayed.,2026-12-07T12:42
+R-0052,Propulsion,2,false,Port thruster fouled with line and kelp; cleared.,2026-12-07T17:11
+R-0053,Hull/Mechanical,1,false,Cosmetic scrape from pier contact; no effect on the boat.,2026-12-08T16:55
+R-0054,Payload,2,false,Camera housing fogged; seal check needed. Hardware.,2026-12-08T18:32
+R-0055,Comms,2,false,"Link dropped a few times on the outbound leg with momentary nav pauses; treated as link quality, not seen on return.",2026-12-09T17:05
+R-0061,Comms,2,false,Repeated link drops with nav unaffected; loose antenna mount retorqued.,2026-12-08T13:20

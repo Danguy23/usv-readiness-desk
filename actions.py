@@ -28,8 +28,9 @@ def _tx(conn):
             c.close()
 
 
-def _now():
-    return datetime.now().isoformat(timespec="seconds")
+def _now(c):
+    """Audit timestamps use the scenario clock (queries.scenario_now), never the wall clock."""
+    return queries.scenario_now(conn=c)
 
 
 def validate_fields(fields) -> list[str]:
@@ -73,7 +74,7 @@ def confirm_assessment(report_id: str, fields: dict, conn=None) -> dict:
             "UPDATE fault_report SET subsystem = ?, severity = ?, software_cause = ?, rationale = ?,"
             " review_status = 'Confirmed', implicated_build = ?, confirmed_at = ? WHERE report_id = ?",
             (fields["subsystem"], fields["severity"], int(fields["software_cause"]),
-             fields["rationale"].strip(), implicated, _now(), report_id),
+             fields["rationale"].strip(), implicated, _now(c), report_id),
         )
     return {"report_id": report_id, "review_status": "Confirmed", "implicated_build": implicated}
 
@@ -156,7 +157,7 @@ def apply_hold(hull_id: str, report_id: str, reason: str, source: str, decided_b
         cur = c.execute(
             "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_by, decided_at)"
             " VALUES (?, ?, 'Accepted', ?, ?, ?, ?)",
-            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now()),
+            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now(c)),
         )
         decision_id = cur.lastrowid
         c.execute("UPDATE vessel SET status = 'Held' WHERE hull_id = ?", (hull_id,))
@@ -185,7 +186,7 @@ def reject_hold(hull_id: str, report_id: str, reason: str, decided_by: str = DEF
         cur = c.execute(
             "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_by, decided_at)"
             " VALUES (?, ?, 'Rejected', ?, ?, ?, ?)",
-            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now()),
+            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now(c)),
         )
     return {"decision_id": cur.lastrowid, "hull_id": hull_id}
 
@@ -203,7 +204,7 @@ def _lift_problem(c, hull_id, reason, decided_by):
 
 def _lift(c, hull_id, reason, decided_by):
     """Mark the hull's active holds lifted, set it Ready, re-cover its sorties tomorrow it still holds."""
-    now = _now()
+    now = _now(c)
     lifted = [r[0] for r in c.execute(
         "SELECT decision_id FROM hold_decision WHERE hull_id = ? AND outcome = 'Accepted' AND lifted_at IS NULL"
         " ORDER BY decision_id", (hull_id,))]
@@ -253,7 +254,7 @@ def clear_build(version: str, reason: str, decided_by: str, conn=None) -> dict:
         if problem:
             raise ActionError(problem)
         c.execute("UPDATE software_build SET status = 'Cleared', cleared_reason = ?, cleared_by = ?, cleared_at = ?"
-                  " WHERE version = ?", (reason.strip(), decided_by.strip(), _now(), version))
+                  " WHERE version = ?", (reason.strip(), decided_by.strip(), _now(c), version))
         hulls, covered = [], []
         for (hull_id,) in c.execute("SELECT hull_id FROM vessel WHERE build_version = ? AND status = 'Held'"
                                     " ORDER BY hull_id", (version,)).fetchall():
@@ -321,7 +322,7 @@ def _record_link(report_id, related_id, outcome, reason, decided_by, conn):
             "INSERT INTO same_symptom_link (report_id, related_id, outcome, source, matching_words, reason,"
             " decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (report_id, related_id, outcome, "AI" if proposed else "Manual", proposed[0] if proposed else None,
-             reason.strip() if reason else None, decided_by.strip(), _now()),
+             reason.strip() if reason else None, decided_by.strip(), _now(c)),
         )
     return {"link_id": cur.lastrowid, "report_id": report_id, "related_id": related_id, "outcome": outcome,
             "source": "AI" if proposed else "Manual"}

@@ -555,6 +555,9 @@ def related_panel(rid, report, build, key_ok, who):
         [
             {"Report": r["report_id"], "Hull": r["hull_id"], "Time": fmt_time(r["reported_at"]),
              "Narrative": r["narrative"],
+             "Reviewed as": (f"{r['subsystem']} / {r['severity']} / "
+                             f"{'software' if r['software_cause'] else 'not software'}"
+                             if r["review_status"] == "Confirmed" else r["review_status"]),
              "AI: same symptom": proposals.get(r["report_id"], "") if related else "",
              "Link": [links[r["report_id"]]["outcome"]] if r["report_id"] in links else []}
             for r in candidates
@@ -563,8 +566,9 @@ def related_panel(rid, report, build, key_ok, who):
         column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"])},
     )
     st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
-               f"included) in the 14 days before {rid}. The model only proposes which ones describe the same "
-               "symptom, quoting the words; a person confirms or rejects each link.")
+               f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
+               "was closed at the time. The model only proposes which ones describe the same symptom, quoting the "
+               "words; a person confirms or rejects each link.")
     if related is None:
         st.caption("AI matches: not requested yet.")
         return

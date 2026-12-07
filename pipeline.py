@@ -8,10 +8,11 @@ import os
 import re
 from datetime import datetime, timedelta
 
-from config import DB_PATH, DEDUP_MINUTES, SUBSYSTEMS, connect
+from config import DB_PATH, DEDUP_MINUTES, REVIEW_HISTORY, SUBSYSTEMS, connect
 
 # Child-first, so foreign keys never block a drop.
 DROP_ORDER = [
+    "scenario_clock",
     "same_symptom_link",
     "related_proposal",
     "related_run",
@@ -100,6 +101,9 @@ CREATE TABLE same_symptom_link (
     decided_at     TEXT NOT NULL,
     UNIQUE (report_id, related_id),
     CHECK (report_id != related_id)
+);
+CREATE TABLE scenario_clock (
+    started_wall TEXT NOT NULL
 );
 CREATE TABLE cleaning_stat (
     stat   TEXT PRIMARY KEY,
@@ -286,6 +290,36 @@ def _load_inputs(data_dir):
     return builds, vessels, sorties, kept, stats
 
 
+def _load_review_history(data_dir, reports):
+    """Assessments recorded before the scenario starts (review_history.csv, made by
+    tools/make_review_history.py). Every row must name a kept report and be a valid, non-software
+    confirmation after the report was filed. Raises before any db change otherwise."""
+    rows = _read_csv(data_dir, REVIEW_HISTORY)
+    by_id = {r["report_id"]: r for r in reports}
+    problems, out = [], []
+    for row in rows:
+        rid = row["report_id"]
+        report = by_id.get(rid)
+        if report is None:
+            problems.append(f"{rid}: not a kept fault report")
+            continue
+        if row["subsystem"] not in SUBSYSTEMS:
+            problems.append(f"{rid}: subsystem {row['subsystem']!r}")
+        if row["severity"] not in ("1", "2", "3", "4"):
+            problems.append(f"{rid}: severity {row['severity']!r}")
+        if row["software_cause"] != "false":
+            problems.append(f"{rid}: a pre-reviewed report must be closed without a software cause")
+        if not row["rationale"].strip():
+            problems.append(f"{rid}: empty rationale")
+        if not row["confirmed_at"] >= report["reported_at"]:
+            problems.append(f"{rid}: confirmed before it was filed")
+        out.append((row["subsystem"], int(row["severity"]) if row["severity"].isdigit() else None,
+                    row["rationale"].strip(), row["confirmed_at"], rid))
+    if problems:
+        raise ValueError(f"{REVIEW_HISTORY} is invalid: " + "; ".join(problems))
+    return out
+
+
 def ensure_eval_tables(conn):
     conn.executescript(EVAL_SCHEMA)
 
@@ -314,6 +348,8 @@ def schema_current(db_path=DB_PATH) -> bool:
 def build_db(db_path=DB_PATH, data_dir=".") -> dict:
     """Rebuild object and support tables; keep eval tables. Returns cleaning stats."""
     builds, vessels, sorties, reports, stats = _load_inputs(data_dir)
+    history = _load_review_history(data_dir, reports)
+    stats["reports_prereviewed"] = len(history)
 
     conn = connect(db_path)
     conn.isolation_level = None  # explicit transaction below
@@ -357,6 +393,12 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
             ],
         )
         conn.executemany(
+            "UPDATE fault_report SET subsystem = ?, severity = ?, software_cause = 0, rationale = ?,"
+            " review_status = 'Confirmed', confirmed_at = ? WHERE report_id = ?",
+            history,
+        )
+        conn.execute("INSERT INTO scenario_clock VALUES (?)", (datetime.now().isoformat(timespec="seconds"),))
+        conn.executemany(
             "INSERT INTO cleaning_stat VALUES (?, ?, ?)",
             [
                 ("reports_read", stats["reports_read"], None),
@@ -364,6 +406,8 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
                 ("duplicates_removed", stats["duplicates_removed"], ", ".join(stats["removed_ids"])),
                 ("reports_kept", stats["reports_kept"], None),
                 ("unknown_hulls", stats["unknown_hulls"], None),
+                ("reports_prereviewed", stats["reports_prereviewed"],
+                 "Confirmed before the scenario starts (review_history.csv)"),
             ],
         )
         bad_links = conn.execute("PRAGMA foreign_key_check").fetchall()
@@ -386,6 +430,7 @@ def main():
     print(f"  duplicates removed:    {stats['duplicates_removed']} ({', '.join(stats['removed_ids'])})")
     print(f"  reports kept:          {stats['reports_kept']}")
     print(f"  unknown hulls:         {stats['unknown_hulls']}")
+    print(f"  pre-reviewed:          {stats['reports_prereviewed']} (Confirmed from {REVIEW_HISTORY})")
     conn = connect()
     for table in ["vessel", "software_build", "fault_report", "sortie", "hold_decision"]:
         n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]

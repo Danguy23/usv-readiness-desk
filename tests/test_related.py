@@ -149,14 +149,14 @@ def test_link_needs_a_confirmed_software_report_and_no_earlier_decision(conn):
 
 def test_link_actions_offered_on_proposed_reports_only(conn):
     confirm_r0060(conn)
-    assert actions.available_actions("Fault Report", "R-0042", conn=conn) == [
-        {"action": "confirm_assessment", "label": "Confirm assessment", "report_id": "R-0042"}]
+    # R-0042 was confirmed at the time (closed as a one-off), so it has no actions of its own.
+    assert actions.available_actions("Fault Report", "R-0042", conn=conn) == []
     ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
     kinds = [a["action"] for a in actions.available_actions("Fault Report", "R-0042", conn=conn)]
-    assert kinds == ["confirm_related_link", "reject_related_link", "confirm_assessment"]
-    assert [a["action"] for a in actions.available_actions("Fault Report", "R-0047", conn=conn)] == ["confirm_assessment"]
+    assert kinds == ["confirm_related_link", "reject_related_link"]
+    assert actions.available_actions("Fault Report", "R-0047", conn=conn) == []
     actions.confirm_related_link("R-0060", "R-0042", conn=conn)
-    assert [a["action"] for a in actions.available_actions("Fault Report", "R-0042", conn=conn)] == ["confirm_assessment"]
+    assert actions.available_actions("Fault Report", "R-0042", conn=conn) == []
 
 
 # ---------------------------------------------------------------- Function 2's new input

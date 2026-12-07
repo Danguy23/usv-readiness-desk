@@ -103,11 +103,12 @@ def test_rebuild_is_deterministic_and_keeps_eval_rows(db_path):
 
     def object_lines(dump):
         return [line for line in dump
-                if "eval_run" not in line and "eval_result" not in line and "sqlite_sequence" not in line]
+                if "eval_run" not in line and "eval_result" not in line and "sqlite_sequence" not in line
+                and "scenario_clock" not in line]  # the clock restarts on every build
 
     assert object_lines(after) == object_lines(before)
-    # 4 builds + 12 vessels + 57 reports + 12 sorties + 5 cleaning stats
-    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 90
+    # 4 builds + 12 vessels + 57 reports + 12 sorties + 6 cleaning stats
+    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 91
 
 
 def test_foreign_keys_enforced(conn):

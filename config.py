@@ -20,7 +20,9 @@ SUBSYSTEMS = [
     "Payload",
 ]
 SEVERITIES = range(1, 5)
-DEFAULT_DECIDER = "OPSO (demo)"  # who a decision is recorded as, unless the person types another name
+DEFAULT_DECIDER = "OPSO (demo)"
+SCENARIO_START = "2026-12-12T19:00:00"  # scenario time when the db is built or Reset: the evening before TOMORROW
+REVIEW_HISTORY = "review_history.csv"   # assessments of older reports, confirmed before the scenario starts  # who a decision is recorded as, unless the person types another name
 
 
 def connect(db_path=None):

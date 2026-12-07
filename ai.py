@@ -44,8 +44,9 @@ def _conn(conn):
             c.close()
 
 
-def _now():
-    return datetime.now().isoformat(timespec="seconds")
+def _now(c):
+    """Audit timestamps use the scenario clock (queries.scenario_now), never the wall clock."""
+    return queries.scenario_now(conn=c)
 
 
 # ---------------------------------------------------------------- prompts
@@ -181,7 +182,7 @@ def _log(c, function, report_id, attempt, outcome, detail=None):
     c.execute(
         "INSERT INTO ai_log (created_at, function, report_id, model, attempt, outcome, detail)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (_now(), function, report_id, MODEL, attempt, outcome, detail),
+        (_now(c), function, report_id, MODEL, attempt, outcome, detail),
     )
     c.commit()
 
@@ -372,7 +373,7 @@ def explain_exposure(report_id: str, client=None, conn=None) -> dict:
             c.execute(
                 "INSERT OR REPLACE INTO exposure_run (report_id, build_version, clearing_evidence, model, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (report_id, build["version"], clearing, MODEL, _now()),
+                (report_id, build["version"], clearing, MODEL, _now(c)),
             )
             c.executemany(
                 "INSERT INTO exposure_recommendation (report_id, hull_id, recommendation, reason) VALUES (?, ?, ?, ?)",
@@ -450,7 +451,7 @@ def find_related(report_id: str, client=None, conn=None) -> dict:
             c.execute(
                 "INSERT OR REPLACE INTO related_run (report_id, build_version, notes, model, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (report_id, result["build_version"], result["notes"], MODEL, _now()),
+                (report_id, result["build_version"], result["notes"], MODEL, _now(c)),
             )
             c.executemany(
                 "INSERT INTO related_proposal (report_id, related_id, matching_words) VALUES (?, ?, ?)",

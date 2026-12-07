@@ -16,9 +16,9 @@ def confirm_r0060(conn):
 
 
 def test_review_queue_newest_first(conn):
+    # Only the last 72 hours before R-0060 are waiting: older reports and R-0055 were reviewed at the time.
     queue = queries.review_queue(conn=conn)
-    assert len(queue) == 20
-    assert queue[0]["report_id"] == "R-0060"
+    assert [r["report_id"] for r in queue] == ["R-0060", "R-0058", "R-0057", "R-0056"]
     times = [r["reported_at"] for r in queue]
     assert times == sorted(times, reverse=True)
 

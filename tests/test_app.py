@@ -27,7 +27,7 @@ def app(conn, db_path, tmp_path, monkeypatch):
 
     # Put data behind every table: a proposal, a confirmed report with AI recommendations,
     # holds, an uncovered sortie, ai_log rows, and an eval run.
-    ai.assess_fault("R-0055", client=FakeClient(GOOD), conn=conn)
+    ai.assess_fault("R-0058", client=FakeClient(GOOD), conn=conn)
     confirm_r0060(conn)
     ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
     actions.confirm_related_link("R-0060", "R-0042", conn=conn)
@@ -61,6 +61,8 @@ def test_exposed_hulls_show_integers_and_blanks(app):
 def test_build_reports_panel(app):
     table = next(t for t in render(app, "Exposure view") if "AI: same symptom" in t.columns)
     assert len(table) == 16
+    reviewed = dict(zip(table["Report"], table["Reviewed as"]))
+    assert reviewed["R-0042"] == "Autonomy / 2 / not software" and reviewed["R-0057"] == "Unreviewed"
     by_id = {r["Report"]: r for _, r in table.iterrows()}
     assert list(by_id["R-0042"]["Link"]) == ["Confirmed"] and list(by_id["R-0055"]["Link"]) == ["Rejected"]
     assert by_id["R-0050"]["AI: same symptom"].startswith("lost link on handoff") and list(by_id["R-0050"]["Link"]) == []

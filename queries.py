@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-from config import HISTORY_DAYS, TOMORROW, connect
+from config import HISTORY_DAYS, SCENARIO_START, TOMORROW, connect
 
 
 class QueryError(Exception):
@@ -23,6 +23,23 @@ def _conn(conn):
 
 def _rows(cursor):
     return [dict(r) for r in cursor.fetchall()]
+
+
+# ---------------------------------------------------------------- scenario clock
+
+def scenario_now(conn=None) -> str:
+    """Scenario time: SCENARIO_START plus the real time elapsed since the db was built (or Reset), so audit
+    timestamps read as the evening of 2026-12-12 and keep their order. Falls back to SCENARIO_START."""
+    start = datetime.fromisoformat(SCENARIO_START)
+    with _conn(conn) as c:
+        try:
+            row = c.execute("SELECT started_wall FROM scenario_clock").fetchone()
+        except Exception:  # an older db without the table
+            row = None
+    if row is None:
+        return start.isoformat(timespec="seconds")
+    elapsed = max(timedelta(0), datetime.now() - datetime.fromisoformat(row[0]))
+    return (start + elapsed).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- reports
@@ -129,7 +146,8 @@ def candidate_reports(report_id, build_version, days=HISTORY_DAYS, conn=None) ->
             raise QueryError(f"Report {report_id} not found")
         start = (datetime.fromisoformat(report["reported_at"]) - timedelta(days=days)).isoformat(timespec="minutes")
         return _rows(c.execute(
-            "SELECT f.report_id, f.reported_at, f.hull_id, f.narrative, f.review_status"
+            "SELECT f.report_id, f.reported_at, f.hull_id, f.narrative, f.review_status,"
+            "       f.subsystem, f.severity, f.software_cause"
             " FROM fault_report f JOIN vessel v ON v.hull_id = f.hull_id"
             " WHERE v.build_version = ? AND f.reported_at >= ? AND f.reported_at < ? AND f.report_id != ?"
             " ORDER BY f.reported_at DESC, f.report_id DESC",
