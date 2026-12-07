@@ -1042,12 +1042,15 @@ def page_evals():
         row["Passed"] = f"{sum(r['passed'] for r in rs)}/{len(rs)}"
         row["Severity exact"] = f"{sum(evals.severity_exact(r) for r in rs)}/{len(rs)}"
         row["Failed checks"] = ", ".join(sorted(failed)) or ""
-        row["Note"] = notes.get(rid, "")
         rows.append(row)
     id_table(rows, "evals", column_config={
         "Report": st.column_config.TextColumn(width=70), "Passed": st.column_config.TextColumn(width=60),
         "Severity exact": st.column_config.TextColumn(width=95),
-        "Failed checks": st.column_config.TextColumn(width=150), "Note": st.column_config.TextColumn(width="large")})
+        "Failed checks": st.column_config.TextColumn(width=170)})
+    # Notes get their own full-width table: as a last column they were cut off.
+    id_table([{"Report": rid, "Label note (labels_draft.csv)": notes.get(rid, "")}
+              for rid in sorted({r["report_id"] for r in results})], "eval_notes",
+             column_config={"Report": st.column_config.TextColumn(width=70)})
     st.info(
         "Why R-0032 is an expected miss: the narrative reads like an autonomy glitch, and the follow-up that "
         "found a cracked antenna mount (R-0034) was filed a day later, outside the \"prior 14 days\" the model "

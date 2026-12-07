@@ -79,8 +79,9 @@ def test_no_table_on_any_page_displays_floats(app):
             assert not floats, f"{page}: float columns {floats}"
             assert not table.isna().any().any(), f"{page}: missing values shown as NaN/None"
     # Review queue history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
-    # row counts, ai_log, eval per-field rates, software-cause confusion, eval results, Function 3 results.
-    assert seen == 12
+    # row counts, ai_log, eval per-field rates, software-cause confusion, eval results, label notes,
+    # Function 3 results.
+    assert seen == 13
 
 
 def test_evals_page_per_field_confusion_and_r0055(app):
@@ -95,7 +96,9 @@ def test_evals_page_per_field_confusion_and_r0055(app):
     assert len(per_report) == 10
     infos = [i.value for i in app.info]
     assert any(v.startswith("Why R-0055 is hard") for v in infos)
-    assert not any("AIP" in v for v in infos + list(per_report["Note"]))
+    notes = next(t for t in tables if "Label note (labels_draft.csv)" in t.columns)
+    assert len(notes) == 10 and "Note" not in per_report.columns
+    assert not any("AIP" in v for v in infos + list(notes["Label note (labels_draft.csv)"]))
 
 
 
