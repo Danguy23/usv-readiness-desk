@@ -1,4 +1,5 @@
-streamlit
-streamlit-agraph
-anthropic
-pytest
+# Pinned to the versions the app and its tests were last run with (Python 3.12 or newer).
+streamlit==1.68.0
+streamlit-agraph==0.0.45
+anthropic==2.17.0
+pytest==9.2.0
