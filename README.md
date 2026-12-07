@@ -24,7 +24,7 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."   # Windows PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks the environment first, then `.env`, and passes the key straight to the client. It is never written to the environment, the code or the database. Without a key the app still runs; the AI buttons are disabled.
+or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks Streamlit secrets first (`.streamlit/secrets.toml`, also git-ignored, or the hosted app's Secrets), then the environment, then `.env`, and passes the key straight to the client. It is never written to the environment, the code or the database. Without a key the app still runs; the AI buttons are disabled.
 
 The model is `claude-sonnet-5-5` (`config.MODEL`).
 

@@ -238,3 +238,7 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - Labels: the review queue caption reads "Proposed by AI, not confirmed · Recorded AI response"; the Exposure view marks recorded AI matches and recommendations "Recorded AI response". A banner at the top of each page explains the demo.
 - Live AI in the demo: a lock icon in the rail (shown only when both a key and `ACCESS_PASSWORD` exist) opens a popover with a password field. The entered password is compared with `hmac.compare_digest`; on success, this session's AI buttons call Claude live. The unlock survives Reset; it is per session.
 - If a prompt changes, the recordings stop matching and every AI button in the demo shows the "Live AI is off" message; `tests/test_demo_mode.py` replays the whole scripted path, so it fails first. Re-record with `python tools/record_demo.py`.
+
+### 3. Key handling
+- `config.api_key()` reads `ANTHROPIC_API_KEY` from Streamlit secrets, then the environment, then `.env`. Secrets are read through `config._secret`, which returns None when no secrets are configured (no `secrets.toml`, or not under Streamlit), so CLI use (`evals.py`, the tools) works as before. The key is passed only to the Anthropic client; the app only checks that one exists. It is never shown, logged, written to `os.environ`, or stored. A test renders every page with a dummy key and checks it appears nowhere; another checks the lookup order and that nothing is written to the environment.
+- `.streamlit/secrets.toml` is git-ignored (item 4), like `.env`.

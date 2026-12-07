@@ -27,15 +27,23 @@ REVIEW_HISTORY = "review_history.csv"   # assessments of older reports, confirme
 
 # ---------------------------------------------------------------- settings
 
-def setting(name, default=None):
-    """A deployment setting: Streamlit secrets first, then the environment, then `default`.
-    Secrets are read only if Streamlit is installed and a secrets file or hosted secrets exist."""
+def _secret(name):
+    """A value from Streamlit secrets (.streamlit/secrets.toml locally, the app's Secrets on Community
+    Cloud), or None when there is none or no secrets are configured."""
     try:
         import streamlit as st
         if name in st.secrets:
             return st.secrets[name]
     except Exception:  # no secrets file, or not running under Streamlit
         pass
+    return None
+
+
+def setting(name, default=None):
+    """A deployment setting: Streamlit secrets first, then the environment, then `default`."""
+    value = _secret(name)
+    if value is not None:
+        return value
     return os.environ.get(name, default)
 
 
@@ -76,11 +84,15 @@ def connect(db_path=None):
 
 
 def api_key(env_file=ENV_FILE):
-    """ANTHROPIC_API_KEY from the environment, else from the git-ignored .env file.
+    """ANTHROPIC_API_KEY from Streamlit secrets, else the environment, else the git-ignored .env file.
 
-    The value is returned to the caller (ai.py, for model calls only). It is never
-    written to os.environ and never stored in code or the db. Returns None if absent.
+    The value is returned to the caller (ai.py, for model calls only; the app only checks that it
+    exists). It is never displayed, logged, written to os.environ, or stored in code or the db.
+    Returns None if absent.
     """
+    key = _secret("ANTHROPIC_API_KEY")
+    if key:
+        return str(key).strip()
     key = os.environ.get("ANTHROPIC_API_KEY")
     if key:
         return key
