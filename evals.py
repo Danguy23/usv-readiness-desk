@@ -1,0 +1,192 @@
+"""Evals (AIP Evals stand-in): run the assessment 3 times on each labeled report and score it.
+
+Run as `python evals.py`. Uses ai.propose_assessment, so the review queue is never changed.
+Results go to eval_run / eval_result (kept across Reset) and to evals_results.csv.
+"""
+import csv
+import os
+import sys
+from datetime import datetime
+
+import ai
+import pipeline
+from config import DB_PATH, MODEL, api_key, connect
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+LABELS_PATH = os.path.join(ROOT, "labels_draft.csv")
+CSV_PATH = "evals_results.csv"
+CHECKS = ("subsystem", "severity", "software_cause")
+CSV_FIELDS = [
+    "run_id", "report_id", "run_number",
+    "expected_subsystem", "expected_severity", "expected_software_cause",
+    "got_subsystem", "got_severity", "got_software_cause",
+    "subsystem_ok", "severity_ok", "software_cause_ok", "passed", "error",
+]
+
+
+def score(expected: dict, got: dict) -> dict:
+    subsystem_ok = got.get("subsystem") == expected["subsystem"]
+    software_cause_ok = got.get("software_cause") is expected["software_cause"]
+    sev = got.get("severity")
+    severity_ok = isinstance(sev, int) and not isinstance(sev, bool) and abs(sev - expected["severity"]) <= 1
+    return {
+        "subsystem_ok": subsystem_ok,
+        "severity_ok": severity_ok,
+        "software_cause_ok": software_cause_ok,
+        "passed": subsystem_ok and severity_ok and software_cause_ok,
+    }
+
+
+def load_labels(path=LABELS_PATH) -> list[dict]:
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    labels = []
+    for r in rows:
+        if r["software_cause"].strip().lower() not in ("true", "false"):
+            raise ValueError(f"{r['report_id']}: software_cause must be true or false")
+        labels.append({
+            "report_id": r["report_id"],
+            "subsystem": r["subsystem"],
+            "severity": int(r["severity"]),
+            "software_cause": r["software_cause"].strip().lower() == "true",
+            "note": r["note"],
+        })
+    return labels
+
+
+def _fmt(subsystem, severity, software_cause):
+    sc = "software" if software_cause else "not software"
+    return f"{subsystem}/{severity}/{sc}"
+
+
+def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labels_path=LABELS_PATH,
+              out=print, progress=None) -> dict:
+    labels = load_labels(labels_path)
+    own = conn is None
+    c = connect() if own else conn
+    try:
+        pipeline.ensure_eval_tables(c)
+        client = client or ai.get_client()
+        started_at = datetime.now().isoformat(timespec="seconds")
+        results = []
+        for label in labels:
+            rid = label["report_id"]
+            for n in range(1, runs_per_report + 1):
+                row = {
+                    "report_id": rid, "run_number": n,
+                    "expected_subsystem": label["subsystem"], "expected_severity": label["severity"],
+                    "expected_software_cause": int(label["software_cause"]),
+                    "got_subsystem": None, "got_severity": None, "got_software_cause": None,
+                    "subsystem_ok": 0, "severity_ok": 0, "software_cause_ok": 0, "passed": 0, "error": None,
+                }
+                try:
+                    got = ai.propose_assessment(rid, client=client, conn=c)
+                except ai.AIError as e:
+                    row["error"] = str(e)
+                else:
+                    row.update({"got_subsystem": got["subsystem"], "got_severity": got["severity"],
+                                "got_software_cause": int(got["software_cause"])})
+                    row.update({k: int(v) for k, v in score(label, got).items()})
+                results.append(row)
+                if progress:
+                    progress(f"{rid} run {n}: {'pass' if row['passed'] else 'FAIL'}")
+
+        runs_total = len(results)
+        runs_passed = sum(r["passed"] for r in results)
+        per_report = {}
+        for r in results:
+            per_report.setdefault(r["report_id"], []).append(r)
+        reports_total = len(per_report)
+        reports_passed = sum(all(r["passed"] for r in rs) for rs in per_report.values())
+        summary = {
+            "started_at": started_at, "model": MODEL, "runs_per_report": runs_per_report,
+            "runs_passed": runs_passed, "runs_total": runs_total,
+            "run_pass_rate": runs_passed / runs_total if runs_total else 0.0,
+            "reports_passed": reports_passed, "reports_total": reports_total,
+            "report_pass_rate": reports_passed / reports_total if reports_total else 0.0,
+        }
+
+        with c:
+            cur = c.execute(
+                "INSERT INTO eval_run (started_at, model, runs_per_report, runs_passed, runs_total, run_pass_rate,"
+                " reports_passed, reports_total, report_pass_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                tuple(summary[k] for k in ("started_at", "model", "runs_per_report", "runs_passed", "runs_total",
+                                           "run_pass_rate", "reports_passed", "reports_total",
+                                           "report_pass_rate")),
+            )
+            run_id = cur.lastrowid
+            for r in results:
+                r["run_id"] = run_id
+            c.executemany(
+                f"INSERT INTO eval_result ({', '.join(CSV_FIELDS)}) VALUES ({', '.join('?' * len(CSV_FIELDS))})",
+                [tuple(r[k] for k in CSV_FIELDS) for r in results],
+            )
+    finally:
+        if own:
+            c.close()
+
+    summary["run_id"] = run_id
+    _write_csv(csv_path, results, summary)
+    _print_report(out, labels, per_report, summary)
+    return {**summary, "results": results}
+
+
+def _write_csv(path, results, summary):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(CSV_FIELDS)
+        for r in results:
+            w.writerow([r[k] for k in CSV_FIELDS])
+        w.writerow([
+            "SUMMARY", f"run_id={summary['run_id']}", f"model={summary['model']}",
+            f"run_level={summary['runs_passed']}/{summary['runs_total']}",
+            f"run_pass_rate={summary['run_pass_rate']:.3f}",
+            f"report_level={summary['reports_passed']}/{summary['reports_total']}",
+            f"report_pass_rate={summary['report_pass_rate']:.3f}",
+        ])
+
+
+def _failed_checks(r):
+    if r["error"]:
+        return ["error"]
+    return [k for k in CHECKS if not r[f"{k}_ok"]]
+
+
+def _print_report(out, labels, per_report, s):
+    notes = {l["report_id"]: l["note"] for l in labels}
+    out(f"Eval run {s['run_id']} · model {s['model']} · {s['runs_per_report']} runs per report")
+    out("")
+    for rid, rs in per_report.items():
+        failed = sorted({k for r in rs for k in _failed_checks(r)})
+        line = f"  {rid}  {sum(r['passed'] for r in rs)}/{len(rs)} passed"
+        if failed:
+            line += f"   failed: {', '.join(failed)}"
+        out(line)
+    misses = [r for rs in per_report.values() for r in rs if not r["passed"]]
+    out("")
+    out(f"Per-report misses ({len(misses)} runs):" if misses else "Per-report misses: none")
+    for r in misses:
+        expected = _fmt(r["expected_subsystem"], r["expected_severity"], r["expected_software_cause"])
+        if r["error"]:
+            got = f"error: {r['error']}"
+        else:
+            got = _fmt(r["got_subsystem"], r["got_severity"], r["got_software_cause"])
+        out(f"  {r['report_id']} run {r['run_number']}: expected {expected}, got {got}"
+            f"  [{', '.join(_failed_checks(r))}]  note: {notes.get(r['report_id'], '')}")
+    out("")
+    out(f"Run-level pass rate:    {s['runs_passed']}/{s['runs_total']} ({s['run_pass_rate']:.1%})")
+    out(f"Report-level pass rate: {s['reports_passed']}/{s['reports_total']} ({s['report_pass_rate']:.1%})"
+        " (a report passes only if all its runs pass)")
+
+
+def main():
+    if not api_key():
+        sys.exit("ANTHROPIC_API_KEY is not set (environment or .env). Evals need the model.")
+    if not os.path.exists(DB_PATH):
+        pipeline.build_db()
+    run_evals(progress=lambda msg: print(f"  ... {msg}", file=sys.stderr, flush=True))
+    print(f"\nSaved to {DB_PATH} (eval_run, eval_result) and {CSV_PATH}")
+
+
+if __name__ == "__main__":
+    main()
