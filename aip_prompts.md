@@ -1,13 +1,19 @@
 # Prompt drafts for the Claude calls
 
 ## Subsystems (where the problem showed up)
-Propulsion, Power, Comms, Positioning (GPS, compass), Autonomy (navigation decisions and mode changes), Sensors, Hull/Mechanical, Payload
+Propulsion, Power, Comms, Positioning, Autonomy, Sensors, Hull/Mechanical, Payload
+- Autonomy: the boat's navigation behavior went wrong (freeze, hold, loiter, unexpected mode change, recovers after an autonomy/software restart), regardless of what triggered it.
+- Comms: the communication link failed but navigation behaved normally.
+- Positioning: wrong position or heading data (GPS jumps, compass drift).
 
 ## Function 1: Assess fault
 
 You are assisting the operations officer of an unmanned surface vessel squadron.
 Given one fault report narrative, the hull's comms dropouts over the last 7 days, and the hull's other fault reports from the last 14 days, return:
 - subsystem: one of [Propulsion, Power, Comms, Positioning, Autonomy, Sensors, Hull/Mechanical, Payload]. This is where the problem showed up.
+  - Autonomy: the boat's navigation behavior went wrong (freeze, hold, loiter, unexpected mode change, recovers after an autonomy/software restart), regardless of what triggered it.
+  - Comms: the communication link failed but navigation behaved normally.
+  - Positioning: wrong position or heading data (GPS jumps, compass drift).
 - severity: 1 cosmetic, no mission impact; 2 degraded, can sail with limits; 3 cannot sail until fixed, including loss of propulsion or navigation control lasting minutes or requiring intervention; 4 immediate safety risk (collision, fire, flooding, loss of the vessel)
 - software_cause: true if the likely root cause is in the boat's software build, so other boats on the same build could have the same fault (for example freezes, unexpected mode changes, problems that clear after a software restart). Physical damage, wear, water, loose or broken parts are not software causes.
 - rationale: two sentences citing specific words from the report or history
