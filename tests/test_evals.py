@@ -129,8 +129,8 @@ def test_field_rates_and_confusion(conn, tmp_path):
 
 def test_labels_follow_the_new_severity_scale():
     labels = {l["report_id"]: l for l in evals.load_labels()}
-    # Changed in revision 4 to fit the new scale (DECISIONS.md lists why).
-    assert labels["R-0012"]["severity"] == 2 and labels["R-0042"]["severity"] == 3
+    # R-0012 changed in revision 4 (DECISIONS.md lists why); R-0042 went to 3 and back to 2 in A.5.
+    assert labels["R-0012"]["severity"] == 2 and labels["R-0042"]["severity"] == 2
     assert {r: l["severity"] for r, l in labels.items()} == {
         "R-0002": 2, "R-0005": 2, "R-0010": 1, "R-0012": 2, "R-0024": 2, "R-0027": 2, "R-0032": 3,
-        "R-0042": 3, "R-0050": 3, "R-0055": 2}
+        "R-0042": 2, "R-0050": 3, "R-0055": 2}

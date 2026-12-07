@@ -233,9 +233,9 @@ def _print_report(out, labels, per_report, s, results):
     out(f"Report-level pass rate: {s['reports_passed']}/{s['reports_total']} ({s['report_pass_rate']:.1%})"
         " (a report passes only if all its runs pass)")
     out("")
-    out("Per field                               runs     reports (all runs pass)")
+    out(f"{'Per field':<48}runs     reports (all runs pass)")
     for f in field_rates(results):
-        out(f"  {f['field'] + ' (' + f['evaluator'] + ')':<38}{f['runs_passed']:>2}/{f['runs_total']:<6}"
+        out(f"  {f['field'] + ' (' + f['evaluator'] + ')':<46}{f['runs_passed']:>2}/{f['runs_total']:<6}"
             f"{f['reports_passed']:>2}/{f['reports_total']}")
     m = software_cause_confusion(results)
     out("")

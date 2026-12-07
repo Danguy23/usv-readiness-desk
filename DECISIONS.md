@@ -180,3 +180,8 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - `reject_hold` takes `source` (AI or Manual, default Manual) so an accepted Monitor is recorded as the AI's. Decisions show "Held" / "Not held" instead of "Hold rejected".
 - An edited AI Hold reason still records source AI when accepted: the person accepted the recommendation and refined its wording. (Before, any edit made it Manual.)
 - The scripted demo now accepts the Monitor recommendation for USV-05 (recorded Rejected, source AI) instead of typing a rejection reason; the end state is unchanged.
+
+### 3. Labels and scale
+- R-0012 stays at severity 2; R-0042 is back to 2 (its revision 4 change to 3 is undone). No other label changes.
+- Function 1's severity 3 now reads "cannot sail until fixed, including loss of propulsion or navigation control lasting minutes or requiring intervention" (it replaces "at sea (dead in water, uncommanded loiter)"). Levels 1, 2 and 4 are unchanged. The app's severity picker follows.
+- Function 1 eval re-run (eval run 3, 30 calls): run-level 21/30, report-level 6/10. Severity exact 22/30 (R-0042 now matches; R-0012 got 1 against its 2 in all runs; R-0010 got 2 against its 1 in all runs). The drop from 24/30 is in subsystem: R-0050 got Comms in 2 runs and R-0042 in 1, where run 2 gave Autonomy every time; the subsystem text did not change, and one run of 3 iterations cannot separate this from run-to-run variation. Software cause is unchanged (6/9 found, 3 false positives on R-0032, R-0055 missed 3/3).

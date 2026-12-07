@@ -35,7 +35,7 @@ PAGE_ICONS = {  # Material Symbols, shipped with Streamlit
 SEVERITY_LABELS = {  # Function 1's scale (aip_prompts.md), shortened for pickers
     1: "1 cosmetic, no mission impact",
     2: "2 degraded, can sail with limits",
-    3: "3 cannot sail until fixed (incl. dead in water, uncommanded loiter)",
+    3: "3 cannot sail until fixed (incl. nav or propulsion lost for minutes or needing intervention)",
     4: "4 immediate safety risk",
 }
 
