@@ -278,3 +278,117 @@ def label_notes(path=None) -> dict:
     path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "labels_draft.csv")
     with open(path, newline="", encoding="utf-8") as f:
         return {r["report_id"]: r["note"] for r in csv.DictReader(f)}
+
+
+# ---------------------------------------------------------------- Explorer: objects, links, neighborhood
+
+# Object type -> (table, primary key column)
+OBJECT_TYPES = {
+    "Vessel": ("vessel", "hull_id"),
+    "Software Build": ("software_build", "version"),
+    "Fault Report": ("fault_report", "report_id"),
+    "Sortie": ("sortie", "sortie_id"),
+    "Hold Decision": ("hold_decision", "decision_id"),
+}
+
+
+def _pk_value(object_type, object_id):
+    return int(object_id) if object_type == "Hold Decision" else str(object_id)
+
+
+def object_label(object_type, obj) -> str:
+    if object_type == "Vessel":
+        return f"{obj['hull_id']} · {obj['vessel_class']} · {obj['build_version']} · {obj['status']}"
+    if object_type == "Software Build":
+        return f"{obj['version']} · {obj['release_date']}"
+    if object_type == "Fault Report":
+        return f"{obj['report_id']} · {obj['hull_id']} · {obj['reported_at'].replace('T', ' ')} · {obj['review_status']}"
+    if object_type == "Sortie":
+        return f"{obj['sortie_id']} · {obj['sortie_date']} · {obj['operating_area']} · {obj['coverage_status']}"
+    return f"#{obj['decision_id']} · {obj['hull_id']} · {obj['report_id']} · {obj['outcome']}"
+
+
+def list_objects(object_type, conn=None) -> list[dict]:
+    """Every object of a type as {id, label}, in a stable order (reports newest first)."""
+    table, pk = OBJECT_TYPES[object_type]
+    order = "reported_at DESC, report_id DESC" if object_type == "Fault Report" else pk
+    with _conn(conn) as c:
+        rows = _rows(c.execute(f"SELECT * FROM {table} ORDER BY {order}"))
+    return [{"id": str(r[pk]), "label": object_label(object_type, r)} for r in rows]
+
+
+def get_object(object_type, object_id, conn=None) -> dict | None:
+    table, pk = OBJECT_TYPES[object_type]
+    with _conn(conn) as c:
+        row = c.execute(f"SELECT * FROM {table} WHERE {pk} = ?", (_pk_value(object_type, object_id),)).fetchone()
+        return dict(row) if row else None
+
+
+def object_links(object_type, object_id, conn=None) -> list[dict]:
+    """Directly linked objects as {relation, type, id}.
+
+    Vessel <-> Software Build, Fault Report -> Vessel, Fault Report -> implicated Software Build,
+    Sortie <-> Vessel, Hold Decision -> Vessel and Fault Report.
+    """
+    with _conn(conn) as c:
+        obj = get_object(object_type, object_id, conn=c)
+        if obj is None:
+            raise QueryError(f"{object_type} {object_id} not found")
+        links = []
+        if object_type == "Vessel":
+            links.append({"relation": "runs build", "type": "Software Build", "id": obj["build_version"]})
+            for s in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ? ORDER BY sortie_date, sortie_id",
+                               (obj["hull_id"],)):
+                links.append({"relation": "assigned to sortie", "type": "Sortie", "id": s[0]})
+        elif object_type == "Software Build":
+            for v in c.execute("SELECT hull_id FROM vessel WHERE build_version = ? ORDER BY hull_id", (obj["version"],)):
+                links.append({"relation": "run by hull", "type": "Vessel", "id": v[0]})
+        elif object_type == "Fault Report":
+            links.append({"relation": "about hull", "type": "Vessel", "id": obj["hull_id"]})
+            if obj["implicated_build"]:
+                links.append({"relation": "implicates build", "type": "Software Build", "id": obj["implicated_build"]})
+        elif object_type == "Sortie":
+            links.append({"relation": "assigned hull", "type": "Vessel", "id": obj["assigned_hull_id"]})
+        elif object_type == "Hold Decision":
+            links.append({"relation": "about hull", "type": "Vessel", "id": obj["hull_id"]})
+            links.append({"relation": "triggered by report", "type": "Fault Report", "id": obj["report_id"]})
+        return links
+
+
+def node_id(object_type, object_id) -> str:
+    return f"{object_type}|{object_id}"
+
+
+def parse_node_id(value) -> tuple[str, str] | None:
+    object_type, sep, object_id = str(value or "").partition("|")
+    return (object_type, object_id) if sep and object_type in OBJECT_TYPES else None
+
+
+def neighborhood(object_type, object_id, conn=None) -> dict:
+    """The selected object and its directly linked objects (one hop). For a Software Build, one more
+    hop: Build -> Vessels -> their Sorties. Edges follow the link direction of the schema."""
+    with _conn(conn) as c:
+        center = node_id(object_type, object_id)
+        nodes = {center: {"id": center, "type": object_type, "object_id": str(object_id), "hop": 0}}
+        edges = []
+
+        def add(t, oid, hop):
+            nid = node_id(t, oid)
+            nodes.setdefault(nid, {"id": nid, "type": t, "object_id": str(oid), "hop": hop})
+            return nid
+
+        # Schema direction for each relation: (source is the selected object?)
+        outward = {"runs build", "about hull", "implicates build", "assigned hull", "triggered by report"}
+        for link in object_links(object_type, object_id, conn=c):
+            nid = add(link["type"], link["id"], 1)
+            if link["relation"] in outward:
+                edges.append({"source": center, "target": nid, "label": link["relation"]})
+            else:  # "run by hull" (Vessel -> Build), "assigned to sortie" (Sortie -> Vessel)
+                label = "runs build" if link["relation"] == "run by hull" else "assigned hull"
+                edges.append({"source": nid, "target": center, "label": label})
+            if object_type == "Software Build" and link["type"] == "Vessel":
+                for s in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ? ORDER BY sortie_date, sortie_id",
+                                   (link["id"],)):
+                    sid = add("Sortie", s[0], 2)
+                    edges.append({"source": sid, "target": nid, "label": "assigned hull"})
+        return {"nodes": list(nodes.values()), "edges": edges}

@@ -74,36 +74,45 @@ def confirm_assessment(report_id: str, fields: dict, conn=None) -> dict:
     return {"report_id": report_id, "review_status": "Confirmed", "implicated_build": implicated}
 
 
-def _check_hold_inputs(c, hull_id, report_id, reason):
+def _hold_problem(c, hull_id, report_id, reason, accept):
+    """The first hold rule that fails, as a message, or None. Shared by the actions and by
+    available_actions, so the Explorer never offers what the action would refuse.
+
+    reason=None skips the reason check (used for availability, before a reason is typed).
+    accept=True adds the apply_hold rules: hull runs the implicated build and is Ready.
+    """
     vessel = queries.get_vessel(hull_id, conn=c)
     if vessel is None:
-        raise ActionError(f"Hull {hull_id} not found")
+        return f"Hull {hull_id} not found"
     report = queries.get_report(report_id, conn=c)
     if report is None:
-        raise ActionError(f"Report {report_id} not found")
+        return f"Report {report_id} not found"
     if report["review_status"] != "Confirmed" or report["software_cause"] != 1:
-        raise ActionError(f"Report {report_id} is not a Confirmed software-cause report")
-    if not (isinstance(reason, str) and reason.strip()):
-        raise ActionError("A reason is required")
+        return f"Report {report_id} is not a Confirmed software-cause report"
+    if reason is not None and not (isinstance(reason, str) and reason.strip()):
+        return "A reason is required"
     existing = c.execute(
         "SELECT outcome FROM hold_decision WHERE hull_id = ? AND report_id = ?", (hull_id, report_id)
     ).fetchone()
     if existing is not None:
-        raise ActionError(f"{hull_id} already has a decision ({existing[0]}) for {report_id}")
-    return vessel, report
+        return f"{hull_id} already has a decision ({existing[0]}) for {report_id}"
+    if accept:
+        if vessel["build_version"] != report["implicated_build"]:
+            return f"{hull_id} runs {vessel['build_version']}, not implicated build {report['implicated_build']}"
+        if vessel["status"] != "Ready":
+            return f"{hull_id} is already {vessel['status']}"
+    return None
 
 
 def apply_hold(hull_id: str, report_id: str, reason: str, source: str, conn=None) -> dict:
     if source not in ("AI", "Manual"):
         raise ActionError("source must be AI or Manual")
+    if reason is None:
+        raise ActionError("A reason is required")
     with _tx(conn) as c:
-        vessel, report = _check_hold_inputs(c, hull_id, report_id, reason)
-        if vessel["build_version"] != report["implicated_build"]:
-            raise ActionError(
-                f"{hull_id} runs {vessel['build_version']}, not implicated build {report['implicated_build']}"
-            )
-        if vessel["status"] != "Ready":
-            raise ActionError(f"{hull_id} is already {vessel['status']}")
+        problem = _hold_problem(c, hull_id, report_id, reason, accept=True)
+        if problem:
+            raise ActionError(problem)
         cur = c.execute(
             "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_at)"
             " VALUES (?, ?, 'Accepted', ?, ?, ?)",
@@ -123,8 +132,12 @@ def apply_hold(hull_id: str, report_id: str, reason: str, source: str, conn=None
 
 
 def reject_hold(hull_id: str, report_id: str, reason: str, conn=None) -> dict:
+    if reason is None:
+        raise ActionError("A reason is required")
     with _tx(conn) as c:
-        _check_hold_inputs(c, hull_id, report_id, reason)
+        problem = _hold_problem(c, hull_id, report_id, reason, accept=False)
+        if problem:
+            raise ActionError(problem)
         cur = c.execute(
             "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_at)"
             " VALUES (?, ?, 'Rejected', ?, 'Manual', ?)",
@@ -148,3 +161,50 @@ def reassign_sortie(sortie_id: str, new_hull_id: str, conn=None) -> dict:
             (new_hull_id, sortie_id),
         )
     return {"sortie_id": sortie_id, "previous_hull_id": sortie["assigned_hull_id"], "new_hull_id": new_hull_id}
+
+
+# ---------------------------------------------------------------- availability (read-only)
+
+def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
+    """The actions that are valid right now for one object, using the same checks as the actions.
+
+    Each item: {action, label, and the arguments the action needs except user input (reason, fields)}.
+    Software Builds and Hold Decisions have no actions.
+    """
+    own = conn is None
+    c = connect() if own else conn
+    try:
+        out = []
+        if object_type == "Fault Report":
+            report = queries.get_report(object_id, conn=c)
+            if report is None:
+                return []
+            if report["review_status"] != "Confirmed":
+                out.append({"action": "confirm_assessment", "label": "Confirm assessment", "report_id": report["report_id"]})
+            elif report["software_cause"] == 1 and _hold_problem(c, report["hull_id"], report["report_id"], None, True) is None:
+                out.append({"action": "apply_hold", "label": f"Hold reporting hull {report['hull_id']}",
+                            "hull_id": report["hull_id"], "report_id": report["report_id"]})
+        elif object_type == "Vessel":
+            vessel = queries.get_vessel(object_id, conn=c)
+            if vessel is None:
+                return []
+            for report in reversed(queries.confirmed_software_reports(conn=c)):  # oldest first
+                if report["implicated_build"] != vessel["build_version"]:
+                    continue  # holds are only about hulls on the implicated build
+                rid, hid = report["report_id"], vessel["hull_id"]
+                if _hold_problem(c, hid, rid, None, True) is None:
+                    out.append({"action": "apply_hold", "label": f"Apply hold (re {rid})", "hull_id": hid, "report_id": rid})
+                if _hold_problem(c, hid, rid, None, False) is None:
+                    out.append({"action": "reject_hold", "label": f"Reject hold (re {rid})", "hull_id": hid, "report_id": rid})
+        elif object_type == "Sortie":
+            sortie = queries.get_sortie(object_id, conn=c)
+            if sortie is None or sortie["coverage_status"] != "Uncovered":
+                return []
+            options = [h["hull_id"] for h in queries.hull_eligibility(sortie["sortie_id"], conn=c) if h["eligible"]]
+            if options:
+                out.append({"action": "reassign_sortie", "label": "Reassign", "sortie_id": sortie["sortie_id"],
+                            "options": options})
+        return out
+    finally:
+        if own:
+            c.close()

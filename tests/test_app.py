@@ -16,7 +16,7 @@ from test_ai import ALL5, GOOD, FakeClient, exposure_reply
 from test_evals import LabelEcho
 from test_queries import confirm_r0060
 
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
 
 
 @pytest.fixture

@@ -1,0 +1,234 @@
+"""Explorer: links, neighborhood, action availability (pure), and navigation in the rendered app."""
+import os
+import shutil
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import actions
+import config
+import queries
+from actions import ActionError
+from conftest import ROOT
+from test_queries import confirm_r0060
+
+
+def links(conn, object_type, object_id):
+    return [(l["relation"], l["type"], l["id"]) for l in queries.object_links(object_type, object_id, conn=conn)]
+
+
+# ---------------------------------------------------------------- links and neighborhood
+
+def test_links_for_each_object_type(conn):
+    assert links(conn, "Fault Report", "R-0060") == [("about hull", "Vessel", "USV-11")]
+    confirm_r0060(conn)
+    assert links(conn, "Fault Report", "R-0060") == [
+        ("about hull", "Vessel", "USV-11"), ("implicates build", "Software Build", "4.3.0")]
+    assert links(conn, "Vessel", "USV-11") == [
+        ("runs build", "Software Build", "4.3.0"),
+        ("assigned to sortie", "Sortie", "S-003"), ("assigned to sortie", "Sortie", "S-004")]
+    assert links(conn, "Software Build", "4.3.0") == [
+        ("run by hull", "Vessel", h) for h in ["USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"]]
+    assert links(conn, "Vessel", "USV-03") == [
+        ("runs build", "Software Build", "4.3.0"), ("assigned to sortie", "Sortie", "S-005")]
+    assert links(conn, "Sortie", "S-005") == [("assigned hull", "Vessel", "USV-03")]
+    d = actions.apply_hold("USV-03", "R-0060", "test", "Manual", conn=conn)
+    assert links(conn, "Hold Decision", d["decision_id"]) == [
+        ("about hull", "Vessel", "USV-03"), ("triggered by report", "Fault Report", "R-0060")]
+
+
+def test_links_unknown_object_raises(conn):
+    with pytest.raises(queries.QueryError):
+        queries.object_links("Vessel", "USV-99", conn=conn)
+
+
+def test_neighborhood_one_hop_for_a_vessel(conn):
+    nb = queries.neighborhood("Vessel", "USV-07", conn=conn)
+    assert {(n["type"], n["object_id"], n["hop"]) for n in nb["nodes"]} == {
+        ("Vessel", "USV-07", 0), ("Software Build", "4.3.0", 1), ("Sortie", "S-001", 1), ("Sortie", "S-002", 1)}
+    # Edges follow the schema: Vessel -> Build, Sortie -> Vessel.
+    assert {(e["source"], e["target"]) for e in nb["edges"]} == {
+        ("Vessel|USV-07", "Software Build|4.3.0"), ("Sortie|S-001", "Vessel|USV-07"), ("Sortie|S-002", "Vessel|USV-07")}
+
+
+def test_neighborhood_build_adds_second_hop_to_sorties(conn):
+    nb = queries.neighborhood("Software Build", "4.3.0", conn=conn)
+    hops = {}
+    for n in nb["nodes"]:
+        hops.setdefault(n["hop"], set()).add(n["object_id"])
+    assert hops[0] == {"4.3.0"}
+    assert hops[1] == {"USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"}
+    assert hops[2] == {"S-001", "S-002", "S-003", "S-004", "S-005", "S-006", "S-007"}
+    assert len(nb["edges"]) == 13
+    assert ("Sortie|S-005", "Vessel|USV-03") in {(e["source"], e["target"]) for e in nb["edges"]}
+
+
+def test_neighborhood_report_is_one_hop_only(conn):
+    confirm_r0060(conn)
+    nb = queries.neighborhood("Fault Report", "R-0060", conn=conn)
+    assert {n["object_id"] for n in nb["nodes"]} == {"R-0060", "USV-11", "4.3.0"}
+
+
+def test_parse_node_id():
+    assert queries.parse_node_id("Software Build|4.3.0") == ("Software Build", "4.3.0")
+    assert queries.parse_node_id("Nope|x") is None
+    assert queries.parse_node_id(None) is None
+
+
+# ---------------------------------------------------------------- action availability
+
+def names(conn, object_type, object_id):
+    return [(a["action"], a.get("hull_id"), a.get("report_id"), a.get("sortie_id"))
+            for a in actions.available_actions(object_type, object_id, conn=conn)]
+
+
+def test_report_actions_follow_review_state(conn):
+    assert names(conn, "Fault Report", "R-0060") == [("confirm_assessment", None, "R-0060", None)]
+    confirm_r0060(conn)
+    assert names(conn, "Fault Report", "R-0060") == [("apply_hold", "USV-11", "R-0060", None)]  # hold reporting hull
+    actions.apply_hold("USV-11", "R-0060", "reporting hull", "Manual", conn=conn)
+    assert names(conn, "Fault Report", "R-0060") == []
+    actions.confirm_assessment("R-0058", {"subsystem": "Propulsion", "severity": 2, "software_cause": False,
+                                          "rationale": "Overtemp."}, conn=conn)
+    assert names(conn, "Fault Report", "R-0058") == []  # confirmed, not software
+
+
+def test_vessel_actions(conn):
+    assert names(conn, "Vessel", "USV-03") == []  # nothing confirmed yet
+    confirm_r0060(conn)
+    assert names(conn, "Vessel", "USV-03") == [("apply_hold", "USV-03", "R-0060", None),
+                                               ("reject_hold", "USV-03", "R-0060", None)]
+    assert names(conn, "Vessel", "USV-02") == []  # not on the implicated build
+    actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
+    assert names(conn, "Vessel", "USV-03") == []  # decided
+    actions.reject_hold("USV-05", "R-0060", "harbor", conn=conn)
+    assert names(conn, "Vessel", "USV-05") == []
+
+
+def test_build_and_decision_have_no_actions(conn):
+    confirm_r0060(conn)
+    d = actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
+    assert names(conn, "Software Build", "4.3.0") == []
+    assert names(conn, "Hold Decision", d["decision_id"]) == []
+
+
+def test_sortie_actions(conn):
+    assert names(conn, "Sortie", "S-005") == []  # covered
+    confirm_r0060(conn)
+    actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
+    actions.apply_hold("USV-09", "R-0060", "x", "Manual", conn=conn)
+    reassign = actions.available_actions("Sortie", "S-005", conn=conn)
+    assert [(a["action"], a["options"]) for a in reassign] == [("reassign_sortie", ["USV-02"])]
+    assert names(conn, "Sortie", "S-006") == []  # uncovered, but no eligible hull
+    assert names(conn, "Sortie", "S-001") == []  # past sortie
+
+
+def test_availability_matches_what_the_actions_allow(db_path, tmp_path):
+    """For every hull, a hold is offered exactly when apply_hold / reject_hold would succeed."""
+    base = config.connect(db_path)
+    confirm_r0060(base)
+    actions.apply_hold("USV-09", "R-0060", "x", "Manual", conn=base)
+    builds = {v["hull_id"]: v["build_version"] for v in queries.fleet(conn=base)}
+    base.close()
+    for hull in [f"USV-{n:02d}" for n in range(1, 13)]:
+        for kind, fn, args in [("apply_hold", actions.apply_hold, ("reason", "Manual")),
+                               ("reject_hold", actions.reject_hold, ("reason",))]:
+            copy = str(tmp_path / f"{hull}-{kind}.db")
+            shutil.copy(db_path, copy)
+            c = config.connect(copy)
+            offered = any(a["action"] == kind and a["hull_id"] == hull
+                          for a in actions.available_actions("Vessel", hull, conn=c))
+            try:
+                fn(hull, "R-0060", *args, conn=c)
+                allowed = True
+            except ActionError:
+                allowed = False
+            c.close()
+            if kind == "reject_hold" and allowed and not offered:
+                # reject_hold itself does not check the build; the Explorer only offers it
+                # for hulls on the implicated build.
+                assert builds[hull] != "4.3.0"
+                continue
+            assert offered == allowed, (hull, kind)
+
+
+# ---------------------------------------------------------------- the rendered Explorer
+
+@pytest.fixture
+def app(conn, db_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", db_path)
+    confirm_r0060(conn)
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=30).run()
+    assert not at.exception
+    return at
+
+
+def open_in_explorer(at, object_type, object_id):
+    at.sidebar.radio(key="page").set_value("Explorer").run()
+    at.selectbox(key="ex_type").set_value(object_type).run()
+    at.selectbox(key="ex_id").set_value(object_id).run()
+    assert not at.exception
+
+
+def heading(at):
+    return at.subheader[0].value
+
+
+def test_link_navigation_walk(app):
+    open_in_explorer(app, "Fault Report", "R-0060")
+    assert heading(app) == "Fault Report · R-0060"
+    for target, expected in [("Vessel|USV-11", "Vessel · USV-11"),
+                             ("Software Build|4.3.0", "Software Build · 4.3.0"),
+                             ("Vessel|USV-03", "Vessel · USV-03"),
+                             ("Sortie|S-005", "Sortie · S-005")]:
+        app.button(key=f"open:link:{target}").click().run()
+        assert not app.exception
+        assert heading(app) == expected
+        assert app.selectbox(key="ex_type").value == expected.split(" · ")[0]
+        assert app.selectbox(key="ex_id").value == expected.split(" · ")[1]
+    trail = [b.label for b in app.button if b.key and b.key.startswith("open:trail:")]
+    assert trail[-4:] == ["R-0060", "USV-11", "4.3.0", "USV-03"]
+
+
+def test_deep_links_from_other_pages(app):
+    app.sidebar.radio(key="page").set_value("Exposure view").run()
+    app.button(key="open:exp_USV-07:Vessel|USV-07").click().run()
+    assert app.sidebar.radio(key="page").value == "Explorer"
+    assert heading(app) == "Vessel · USV-07"
+
+    app.sidebar.radio(key="page").set_value("Exposure view").run()
+    app.button(key="open:own_USV-07:Fault Report|R-0050").click().run()
+    assert heading(app) == "Fault Report · R-0050"
+
+    app.sidebar.radio(key="page").set_value("Review queue").run()
+    app.button(key="open:queue:Vessel|USV-04").click().run()  # R-0058 (USV-04) tops the queue now
+    assert heading(app) == "Vessel · USV-04"
+
+
+def test_actions_render_and_run_from_the_explorer(app):
+    open_in_explorer(app, "Software Build", "4.3.0")
+    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]
+    assert any("No actions apply" in c.value for c in app.caption)
+
+    open_in_explorer(app, "Vessel", "USV-03")
+    keys = {b.key for b in app.button if b.key and b.key.startswith("ex_")}
+    assert keys == {"ex_apply:USV-03:R-0060", "ex_reject:USV-03:R-0060"}
+    app.text_area(key="ex_reason:USV-03:R-0060").input("Offshore SS5 tomorrow").run()
+    app.button(key="ex_apply:USV-03:R-0060").click().run()
+    assert [s.value for s in app.success] == ["USV-03 Held (Manual). Sorties uncovered: S-005."]
+    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]  # decided: nothing left
+    assert queries.get_vessel("USV-03")["status"] == "Held"
+
+    app.button(key="open:link:Sortie|S-005").click().run()
+    assert app.selectbox(key="ex_pick:S-005").options == ["USV-02"]
+    app.button(key="ex_reassign:S-005").click().run()
+    s = queries.get_sortie("S-005")
+    assert (s["assigned_hull_id"], s["coverage_status"]) == ("USV-02", "Covered")
+    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]
+
+
+def test_blank_reason_shows_the_action_error(app):
+    open_in_explorer(app, "Vessel", "USV-05")
+    app.button(key="ex_reject:USV-05:R-0060").click().run()
+    assert [e.value for e in app.error] == ["A reason is required"]
+    assert queries.hold_decisions("R-0060") == []

@@ -28,7 +28,7 @@ The model is `claude-sonnet-5-5` (`config.MODEL`).
 
 ```
 python pipeline.py        # builds ontology.db from the CSVs, prints cleaning stats
-pytest                    # 92 tests, no key needed (AI tests use a fake client)
+pytest                    # full suite, no key needed (AI tests use a fake client)
 streamlit run app.py      # the app
 python evals.py           # 30 model calls; prints run-level and report-level pass rates
 ```
@@ -42,6 +42,7 @@ python evals.py           # 30 model calls; prints run-level and report-level pa
 | Review queue | Unreviewed and Proposed reports, newest first. Shows the raw report and exactly what the model is given (comms dropouts and the hull's previous 14 days of reports). **Assess with AI** stores a proposal; **Confirm** records the person's assessment. |
 | Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), and the computed list of other hulls on that build with tomorrow's sortie and each hull's own reports from the 14 days before. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull. |
 | Sortie board | Ready/Held counts, the fleet (implicated builds marked), tomorrow's sorties by priority (1 = highest), and a **Reassign** control for each uncovered sortie listing only eligible hulls, with reasons when none qualify. |
+| Explorer | Pick an object type (Vessel, Software Build, Fault Report, Sortie, Hold Decision) and an object. Shows its properties, its linked objects as buttons (Vessel <-> Build, Report -> Vessel and implicated Build, Sortie <-> Vessel, Hold Decision -> Vessel and Report), only the actions valid for it right now (the same `actions.py` functions and rules), and a clickable neighborhood graph (one hop; build -> hulls -> sorties for a build). Hull, report, build and sortie ids on the other pages (link buttons and table cells) open the object here. |
 | Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |
 | Evals | The latest `python evals.py` run: run-level and report-level pass rates and per-report results. |
 

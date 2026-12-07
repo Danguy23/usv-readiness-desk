@@ -80,3 +80,16 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 ### Verification
 - The UI was checked headlessly with Streamlit's `AppTest` (clicking the real buttons, live model calls for Assess and Explain) and by booting `streamlit run` and hitting its health endpoint. This harness is not part of the repo; the plan's test list stays as written.
 - Table cells that can be empty (exposed hulls' sea state and priority, from the left join) are shown as integer text or blank via `app.int_or_blank`, never NaN; `tests/test_app.py` renders every page with data behind every table and fails on any float or NaN column.
+
+### Explorer (added after Step 7)
+- Explorer logic lives in the existing layers: `queries.list_objects`, `object_links` and `neighborhood` (read-only) and `actions.available_actions`. `app.py` only renders. No schema changes.
+- Availability uses the same check as the actions: `apply_hold` and `reject_hold` now both call `actions._hold_problem`, which returns the first failing rule. Error messages and their order are unchanged.
+- Links follow the requested directions exactly: Vessel <-> Software Build, Fault Report -> Vessel, Fault Report -> implicated Software Build, Sortie <-> Vessel, Hold Decision -> Vessel and Fault Report. Reverse links that were not asked for (Vessel -> its reports, Build -> reports implicating it, Vessel/Report -> decisions) are not added.
+- Actions offered per object: Fault Report: Confirm assessment while not Confirmed; Hold reporting hull when Confirmed with a software cause and the hold is allowed. Vessel: Apply hold / Reject hold for each confirmed software report that implicates the hull's build and has no decision for it yet. Sortie: Reassign only when Uncovered and at least one hull is eligible (as on the Sortie board), so past sorties never offer it. Software Build and Hold Decision: none (decisions are changed only by Reset).
+- `reject_hold` itself does not check the build (unchanged from the plan); the Explorer offers it only for hulls on the implicated build.
+- In the Explorer, Apply hold pre-fills the AI's reason when one exists and records `source = AI` only for an unedited AI Hold, the same rule as the Exposure view.
+- Graph: `streamlit-agraph` 0.0.45 installed cleanly (it pulls in `networkx` and `rdflib`), so the neighborhood is a clickable graph. If the import fails, the page falls back to `st.graphviz_chart` plus the link buttons. The component keeps returning its last click, so each click is acted on once per selected object.
+- Navigation: link buttons, clickable id cells in tables (single-cell selection on Hull, Assigned hull, Build, Report, Sortie and Tomorrow columns) and graph clicks all queue a pending open that `main()` applies before any widget is created. Tables are re-keyed after each navigation so an old cell selection never fires again.
+- The Explorer keeps a short trail of visited objects (last 8, no repeats) as link buttons.
+- The fleet table's build marker moved from the Build cell ("4.3.0 ⚠ implicated") to its own "Implicated build" column, so the Build cell holds a clean id that opens the build.
+- Reset and first-start builds pass `DB_PATH` explicitly to `pipeline.build_db`, so the app always rebuilds the db it reads.
