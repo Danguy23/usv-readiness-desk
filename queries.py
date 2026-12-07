@@ -251,3 +251,30 @@ def eval_results(run_id, conn=None) -> list[dict]:
         return _rows(c.execute(
             "SELECT * FROM eval_result WHERE run_id = ? ORDER BY report_id, run_number", (run_id,)
         ))
+
+
+def dropped_hulls(report_id, conn=None) -> list[str]:
+    """Hulls the model returned outside the computed list, in its latest explain_exposure run."""
+    with _conn(conn) as c:
+        last_ok = c.execute(
+            "SELECT MAX(log_id) FROM ai_log WHERE function = 'explain_exposure' AND report_id = ? AND outcome = 'ok'",
+            (report_id,),
+        ).fetchone()[0]
+        if last_ok is None:
+            return []
+        rows = c.execute(
+            "SELECT detail FROM ai_log WHERE function = 'explain_exposure' AND report_id = ?"
+            " AND outcome = 'dropped_hull' AND log_id > ? ORDER BY log_id",
+            (report_id, last_ok),
+        )
+        return [r[0].split()[0] for r in rows]
+
+
+def label_notes(path=None) -> dict:
+    """report_id -> note from labels_draft.csv (shown on the Evals page)."""
+    import csv
+    import os
+
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "labels_draft.csv")
+    with open(path, newline="", encoding="utf-8") as f:
+        return {r["report_id"]: r["note"] for r in csv.DictReader(f)}

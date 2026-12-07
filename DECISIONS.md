@@ -56,3 +56,9 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - Function 1 user message labels: "Fault report narrative", "Comms dropouts, last 7 days", "Other fault reports from this hull, last 14 days" (id, time, narrative, newest first, or "none"). Report id, hull id and time are not sent.
 - Function 2 user message: `USV-03: sortie S-005, operating area Offshore Box A, sea state 5` or `USV-07: no sortie tomorrow`. Priority is not sent (the prompt names sea state and operating area only).
 - Exposure replies are validated strictly (exactly `hulls` and `clearing_evidence`; each hull exactly `hull_id`, `recommendation`, `reason`) before the drop/missing filter runs. Re-running `explain_exposure` for the same report replaces the saved run.
+- The app builds `ontology.db` on first start if the file is missing; otherwise it never rebuilds except on Reset.
+- Action and AI errors are shown as messages that survive the rerun after a click; nothing in the UI catches broader exceptions.
+- Review queue widgets are keyed on report id, status and proposal, so the fields refill after "Assess with AI" and reset when switching reports. Unreviewed reports show empty subsystem and severity pickers; Confirm with an empty field shows the action's error.
+- Exposure view per hull: "not requested yet" before the AI is asked, "No recommendation" when the model skipped the hull. The dropped-hull notice reads `dropped_hull` rows from `ai_log` for the latest successful `explain_exposure` call.
+- `st.graphviz_chart` renders the DOT string in the browser; no `graphviz` package or system binary is installed or needed (checked in Step 4).
+- The UI was checked headlessly with Streamlit's `AppTest` (clicking the real buttons, live model calls for Assess and Explain) and by booting `streamlit run` and hitting its health endpoint. This harness is not part of the repo; the plan's test list stays as written.
