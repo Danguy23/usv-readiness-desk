@@ -1,0 +1,101 @@
+# USV Readiness Desk (notional data)
+
+A small operations app for an unmanned surface vessel (USV) squadron. All data is notional. A watch officer reviews fault reports. The AI proposes an assessment, and a person confirms it. When a fault is confirmed as a software cause, the app computes which other hulls run the same build and what they are scheduled to do tomorrow. The AI then comments on each of those hulls, and a person decides holds and reassigns sorties.
+
+It is a hand-built stand-in for a Palantir Foundry / AIP workflow, using SQLite, Python and Streamlit. See [the mapping](#foundry--aip-mapping) below and [DESIGN.md](DESIGN.md) for the reasoning.
+
+## Setup
+
+Requires Python 3.11+ with the `venv` module (on Debian/Ubuntu: `sudo apt install python3-venv`, or the versioned package such as `python3.14-venv`).
+
+```
+python3 -m venv .venv
+source .venv/bin/activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**API key.** The AI buttons and `evals.py` need an Anthropic API key. Either export it in the shell that runs the app:
+
+```
+export ANTHROPIC_API_KEY="sk-ant-..."   # Windows PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
+```
+
+or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks the environment first, then `.env`, and passes the key straight to the client. It is never written to the environment, the code or the database. Without a key the app still runs; the AI buttons are disabled.
+
+The model is `claude-sonnet-5-5` (`config.MODEL`).
+
+## Run
+
+```
+python pipeline.py        # builds ontology.db from the CSVs, prints cleaning stats
+pytest                    # 92 tests, no key needed (AI tests use a fake client)
+streamlit run app.py      # the app
+python evals.py           # 30 model calls; prints run-level and report-level pass rates
+```
+
+`python pipeline.py` should print 60 reports read, 33 hull spellings normalized, 4 duplicates removed (R-0007, R-0017, R-0020, R-0059), 56 kept, 0 unknown hulls.
+
+## Pages
+
+| Page | What it does |
+|---|---|
+| Review queue | Unreviewed and Proposed reports, newest first. Shows the raw report and exactly what the model is given (comms dropouts and the hull's previous 14 days of reports). **Assess with AI** stores a proposal; **Confirm** records the person's assessment. |
+| Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), and the computed list of other hulls on that build with tomorrow's sortie and each hull's own reports from the 14 days before. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull. |
+| Sortie board | Ready/Held counts, the fleet (implicated builds marked), tomorrow's sorties by priority (1 = highest), and a **Reassign** control for each uncovered sortie listing only eligible hulls, with reasons when none qualify. |
+| Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |
+| Evals | The latest `python evals.py` run: run-level and report-level pass rates and per-report results. |
+
+**Reset demo** (sidebar) rebuilds the data from the CSVs. Eval results are kept.
+
+## Demo script
+
+Start from **Reset demo**.
+
+1. **Review queue.** R-0060 (USV-11, 2026-12-11 22:15: "nav froze right at comms switchover to satcom") is on top. Click **Assess with AI**: a proposal appears, labeled "Proposed by AI, not confirmed".
+2. Check the proposal has software cause ticked and click **Confirm**. The report is Confirmed and implicates build 4.3.0.
+3. **Exposure view.** Build 4.3.0 changed the nav-comms handoff and satcom failover logic. Five other hulls run it: USV-03 (S-005, Offshore Box A, sea state 5), USV-05 (S-007, Harbor, sea state 1), USV-07 (no sortie tomorrow), USV-09 (S-006, Offshore Box B, sea state 5), USV-12 (no sortie tomorrow). Open USV-07's own reports: R-0042 (brief nav hold during comms handoff) and R-0050 (nav froze at the LOS-to-satcom handoff) are the same fault, on a second hull, filed days earlier. Nothing in the system linked them; the person reading does.
+4. Click **Explain exposure with AI** for a recommendation and reason per hull, plus a sentence on what evidence would clear the build.
+5. **Accept hold** on USV-03 and USV-09. Type a reason and **Reject hold** on USV-05. Leave USV-07 and USV-12.
+6. **Sortie board.** Ready 10, Held 2. S-005 and S-006 are Uncovered. Reassign S-005 to USV-02 (the only eligible hull). S-006 has no eligible hull: USV-09 is Held, USV-10 is on S-012, USV-11 and USV-12 run 4.3.0.
+
+End state: 3 hold decisions; USV-03 and USV-09 Held; 7 of tomorrow's 8 sorties Covered, S-006 Uncovered. `tests/test_actions.py::test_scripted_demo_end_state` replays this without the UI.
+
+## Evals
+
+`labels_draft.csv` holds 10 hand-labeled reports. `evals.py` calls the assessment 3 times on each. A run passes when subsystem and software cause match exactly and severity is within 1. It reports two rates:
+
+- **run-level**: passed runs out of 30;
+- **report-level**: reports whose 3 runs all passed, out of 10.
+
+R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up that found a cracked antenna mount (R-0034) was filed a day later, outside the window the model sees. Ten labels, three of them positive, in a file named "draft": the rates show the method; they are not a measurement.
+
+## About `seeds.txt`
+
+`seeds.txt` is the answer key for how the fault reports were generated: four PLANTED reports carry the 4.3.0 software fault (R-0042 and R-0050 on USV-07, R-0055 and R-0060 on USV-11), three DECOYs look like software but are not (R-0032 / R-0034 the cracked antenna mount, R-0024 water in an RF connector), and the rest are ROUTINE. The app never loads it. It is used only here and in one pipeline test that checks the planted narratives survive cleaning.
+
+## Files
+
+| File | Role |
+|---|---|
+| `config.py` | Constants (model, db path, `TOMORROW = 2026-12-13`, 14-day window, 15-minute dedup), `connect()`, `api_key()` |
+| `pipeline.py` | CSVs -> cleaned object tables; hull normalization and dedup; cleaning stats |
+| `queries.py` | Read-only queries: review queue, prior reports, exposed hulls, eligibility, fleet counts |
+| `actions.py` | The four writes: confirm assessment, apply hold, reject hold, reassign sortie |
+| `ai.py` | The two model functions; prompts loaded verbatim from `aip_prompts.md` |
+| `app.py` | Streamlit UI |
+| `evals.py` | Labeled evals |
+| `tests/` | pytest suite; each test builds a fresh db from the real CSVs |
+| `DECISIONS.md` | Every decision and routine choice made during the build |
+| `DESIGN.md` | Why it is built this way, and what was rejected |
+
+## Foundry / AIP mapping
+
+| This demo | Stands in for | What carries over | What does not |
+|---|---|---|---|
+| `pipeline.py` + the 4 CSVs | Pipeline Builder | Raw inputs -> cleaned, typed outputs; normalization and dedup as explicit steps; cleaning stats as checks | No lineage graph, scheduling, or incremental builds |
+| `ontology.db` (5 object tables, 6 foreign keys) | Ontology | Object types (Vessel, Software Build, Fault Report, Sortie, Hold Decision), properties, link types | No permissions, no object history, single user |
+| `actions.py` | Actions | Named, validated writes with rules checked before the edit; the only way state changes | No approval flows or per-user audit beyond `hold_decision` |
+| `queries.py` | Object queries / functions on objects | Exposed hulls as a deterministic traversal: Fault Report -> Software Build -> Vessels -> Sorties; each hull's own recent reports as a linked-object lookup | |
+| `ai.py` + `aip_prompts.md` | AIP Logic | LLM functions with typed inputs and outputs, grounded in ontology objects, output validated before use | Prompts live in a markdown file instead of a Logic board |
+| `app.py` | Workshop | Operational app: queue, object views, buttons bound to actions and logic functions | Hand-built layout instead of widgets |
+| `evals.py` + `labels_draft.csv` | AIP Evals | Labeled test cases, repeated runs, pass criteria per field, run-level and case-level pass rates | 10 cases, one evaluator, no run-over-run comparison UI |

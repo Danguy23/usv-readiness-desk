@@ -42,23 +42,40 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 
 ## 4. Routine choices made during the build
 
+### Setup and keys
 - Files live in the repo root (`usv-readiness-desk/`) rather than a `usv-desk/` subfolder; the repo already existed, so `git init` was skipped.
+- System Python had no venv module; `python3.14-venv` was installed by the user before Step 0 completed. The README names the package.
 - `ANTHROPIC_API_KEY` is read by `config.api_key()`: the environment variable if set, otherwise the git-ignored `.env` file. It is passed straight to the client for model calls only, never exported to `os.environ`, never in code or the db.
-- System Python had no venv module; `python3.14-venv` was installed by the user before Step 0 completed.
-- `tests/conftest.py` holds the shared fixture (fresh db in a temp folder from the real CSVs) and puts the repo root on `sys.path`.
-- `queries.py` also holds the plain read helpers the app needs (get report/vessel/sortie/build, saved exposure, decisions, fleet, tomorrow's sorties, cleaning stats, row counts, ai_log, latest eval run), so `app.py` never runs SQL.
-- `hull_eligibility(sortie_id)` lists same-class hulls; `queries.hull_eligibility_for(sortie_id, hull_id)` applies the same four checks to any hull, so `reassign_sortie` can report "wrong class" for a hull outside the list.
+
+### Data and rules
 - `build_db()` reads and validates all CSVs before touching the db, then drops and recreates in one transaction, so a bad input leaves the existing db intact.
-- Audit timestamps (`confirmed_at`, `decided_at`, `ai_log.created_at`) use the wall clock; demo logic never does (it uses `TOMORROW`).
+- `spellings_normalized` counts reports whose `hull_raw` differs from the normalized id (33 of 60).
+- `queries.py` also holds the plain read helpers the app needs (get report/vessel/sortie/build, saved exposure, decisions, fleet, tomorrow's sorties, cleaning stats, row counts, ai_log, latest eval run, dropped hulls, label notes), so `app.py` never runs SQL.
+- `hull_eligibility(sortie_id)` lists same-class hulls; `queries.hull_eligibility_for(sortie_id, hull_id)` applies the same four checks to any hull, so `reassign_sortie` can report "wrong class" for a hull outside the list.
+- `apply_hold` checks, in order: hull and report exist, report is a Confirmed software cause, reason non-empty, no existing decision, build matches, hull is Ready. `source` is checked before anything else.
+- Audit timestamps (`confirmed_at`, `decided_at`, `ai_log.created_at`, `eval_run.started_at`) use the wall clock; demo logic never does (it uses `TOMORROW`).
+
+### Model calls
 - Model calls use `max_tokens=16000` and otherwise the model defaults (thinking, effort, sampling), consistent with "sampling settings left at the model default".
 - The server-side refusal fallback is not enabled: it could answer from a model other than `config.MODEL` and blur `eval_run.model`. A refusal (`stop_reason=refusal`) is logged as `api_error` and counts as a failed attempt.
 - Any failed attempt (API error, refusal, invalid JSON, invalid fields) triggers the one identical resend. The SDK's own transport retries (429/5xx) happen inside an attempt.
 - Function 1 user message labels: "Fault report narrative", "Comms dropouts, last 7 days", "Other fault reports from this hull, last 14 days" (id, time, narrative, newest first, or "none"). Report id, hull id and time are not sent.
 - Function 2 user message: `USV-03: sortie S-005, operating area Offshore Box A, sea state 5` or `USV-07: no sortie tomorrow`. Priority is not sent (the prompt names sea state and operating area only).
 - Exposure replies are validated strictly (exactly `hulls` and `clearing_evidence`; each hull exactly `hull_id`, `recommendation`, `reason`) before the drop/missing filter runs. Re-running `explain_exposure` for the same report replaces the saved run.
+
+### App
 - The app builds `ontology.db` on first start if the file is missing; otherwise it never rebuilds except on Reset.
 - Action and AI errors are shown as messages that survive the rerun after a click; nothing in the UI catches broader exceptions.
 - Review queue widgets are keyed on report id, status and proposal, so the fields refill after "Assess with AI" and reset when switching reports. Unreviewed reports show empty subsystem and severity pickers; Confirm with an empty field shows the action's error.
 - Exposure view per hull: "not requested yet" before the AI is asked, "No recommendation" when the model skipped the hull. The dropped-hull notice reads `dropped_hull` rows from `ai_log` for the latest successful `explain_exposure` call.
 - `st.graphviz_chart` renders the DOT string in the browser; no `graphviz` package or system binary is installed or needed (checked in Step 4).
+
+### Evals
+- `evals.py` exits with a message if no API key is found, instead of recording 30 errored runs.
+- Results are written to the db in one transaction after all calls finish; a crash mid-run writes nothing.
+- `evals_results.csv` has one row per run (same columns as `eval_result`) plus a final `SUMMARY` line with run id, model, both pass rates. It is overwritten on each run; the db keeps every run.
+- Progress (one line per call) goes to stderr; the report goes to stdout.
+- The evals call `propose_assessment`, which logs to `ai_log` under the function name `assess_fault`.
+
+### Verification
 - The UI was checked headlessly with Streamlit's `AppTest` (clicking the real buttons, live model calls for Assess and Explain) and by booting `streamlit run` and hitting its health endpoint. This harness is not part of the repo; the plan's test list stays as written.
