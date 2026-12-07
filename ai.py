@@ -294,10 +294,25 @@ def short_text(text, limit=SHORT_TEXT) -> str:
     return text[:limit].rsplit(" ", 1)[0] + " ..."
 
 
-def exposure_message(exposed: list[dict]) -> str:
-    """One data line per exposed hull, followed by the hull's reports that a person confirmed as the
-    same symptom (id, date, short text). Other own reports are deliberately not included."""
+def pattern_lines(pattern: dict) -> list[str]:
+    """The computed confirmed fault pattern as plain data lines."""
+    lines = ["Confirmed fault pattern:"]
+    for r in pattern["reports"]:
+        where = (f"sortie {r['sortie_id']}, operating area {r['operating_area']}, sea state {r['sea_state']}"
+                 if r["sortie_id"] else "no sortie that day")
+        lines.append(f"- {r['report_id']} ({r['role']}), {r['hull_id']}, {r['reported_at'][:10]}, {where}: "
+                     f"\"{' '.join(r['symptom'].split())}\"")
+    lines.append("Sea states in the pattern: " + (", ".join(str(x) for x in pattern["sea_states"]) or "unknown")
+                 + ". Operating areas in the pattern: " + (", ".join(pattern["areas"]) or "unknown") + ".")
+    return lines
+
+
+def exposure_message(exposed: list[dict], pattern: dict | None = None) -> str:
+    """The computed fault pattern, then one data line per exposed hull followed by the hull's reports that
+    a person confirmed as the same symptom (id, date, short text). Other own reports are not included."""
     lines = []
+    if pattern:
+        lines += pattern_lines(pattern) + ["", "Hulls on the same build, with tomorrow's sortie:"]
     for h in exposed:
         if h["sortie_id"]:
             lines.append(
@@ -330,7 +345,7 @@ def explain_exposure(report_id: str, client=None, conn=None) -> dict:
 
         system = fill_prompt(load_prompt(EXPOSURE_HEADING),
                              {"version": build["version"], "components_changed": build["components_changed"]})
-        user = exposure_message(exposed)
+        user = exposure_message(exposed, queries.fault_pattern(report_id, conn=c))
         client = client or get_client()
         obj, attempt = _call_validated(client, c, "explain_exposure", report_id, system, user, validate_exposure)
 

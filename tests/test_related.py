@@ -171,18 +171,20 @@ def test_exposure_message_carries_confirmed_same_symptom_reports_only(conn):
         actions.confirm_related_link("R-0060", rid, conn=conn)
     ai.explain_exposure("R-0060", client=client, conn=conn)
     user = client.calls[1]["messages"][0]["content"].splitlines()
-    assert user[2:5] == [
+    i = user.index("USV-07: no sortie tomorrow")
+    assert user[i:i + 3] == [
         "USV-07: no sortie tomorrow",
         "  confirmed same symptom: R-0042 (2026-12-03): 07 brief nav hold during comms handoff on transit out, "
         "maybe 40 sec, recovered on its own. seas building. logging just ...",
         "  confirmed same symptom: R-0050 (2026-12-07): usv 07 lost link on handoff LOS to satcom ~0340, nav froze "
         "and went to loiter 6 min, came back after autonomy pkg ...",
     ]
-    assert all(len(line.split(": ", 2)[2]) <= 124 for line in user if "confirmed same symptom" in line)
+    assert all(len(line.split(": ", 2)[2]) <= 124 for line in user if line.startswith("  confirmed same symptom"))
     # R-0055 is USV-11's (the reporting hull, not in the list); USV-07's unrelated R-0047 is not sent.
     text = "\n".join(user)
-    assert "R-0055" not in text and "R-0047" not in text
-    assert "strong Hold candidate" in client.calls[1]["system"]
+    hull_lines = "\n".join(user[user.index("Hulls on the same build, with tomorrow's sortie:"):])
+    assert "R-0055" not in hull_lines and "R-0047" not in text
+    assert "weigh two things" in client.calls[1]["system"]
     exposed = {h["hull_id"]: h for h in queries.compute_exposed_hulls("R-0060", conn=conn)}
     assert [r["report_id"] for r in exposed["USV-07"]["same_symptom"]] == ["R-0042", "R-0050"]
     assert exposed["USV-03"]["same_symptom"] == []
@@ -232,3 +234,21 @@ def test_related_eval_error_counts_as_missed(conn):
     errors = conn.execute("SELECT DISTINCT iteration FROM related_eval_result WHERE run_id = ? AND error IS NOT NULL",
                           (out["run_id"],)).fetchall()
     assert [r[0] for r in errors] == [1]
+
+
+def test_fault_pattern_from_confirmed_links(conn):
+    confirm_r0060(conn)
+    assert [r["report_id"] for r in queries.fault_pattern("R-0060", conn=conn)["reports"]] == ["R-0060"]
+    ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
+    for rid in sorted(PLANTED):
+        actions.confirm_related_link("R-0060", rid, conn=conn)
+    actions.reject_related_link("R-0060", "R-0047", "battery range", conn=conn)  # rejected: not in the pattern
+    p = queries.fault_pattern("R-0060", conn=conn)
+    got = [(r["report_id"], r["sortie_id"], r["operating_area"], r["sea_state"]) for r in p["reports"]]
+    assert got == [("R-0060", "S-004", "Offshore Box A", 5), ("R-0042", "S-001", "Offshore Box A", 4),
+                   ("R-0050", "S-002", "Offshore Box B", 5), ("R-0055", "S-003", "Inshore South", 3)]
+    assert p["sea_states"] == [3, 4, 5] and p["areas"] == ["Inshore South", "Offshore Box A", "Offshore Box B"]
+    assert p["reports"][1]["symptom"] == "brief nav hold during comms handoff"  # the confirmed quote
+    lines = ai.pattern_lines(p)
+    assert lines[-1] == ("Sea states in the pattern: 3, 4, 5. Operating areas in the pattern: Inshore South, "
+                         "Offshore Box A, Offshore Box B.")

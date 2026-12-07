@@ -165,3 +165,11 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 
 ### Verification after A5
 - Headless walk of the revision 4 demo with live model calls reached the documented end state. With confirmed same-symptom reports in its input, Function 2 recommended Hold for USV-07 only and Monitor for USV-03, USV-05, USV-09 and USV-12; the script still holds USV-03 and USV-09 as instructed, so those holds are recorded as Manual. The README demo step says to type a reason for them, because the reason box is pre-filled with the model's Monitor reason.
+
+## 6. Batch A.5
+
+### 1. Function 2 grounding
+- `queries.fault_pattern(report_id)` computes the confirmed fault pattern: the confirmed report plus every report a person confirmed as the same symptom (rejected links are left out). For each: hull, date, the conditions it happened in (that hull's sortie on the report's date: id, operating area, sea state, or "no sortie that day"), and the symptom in the report's words (the person-confirmed quote for a linked report, the narrative for the confirmed report itself; quoted in full). It also lists the distinct sea states and operating areas. Conditions come from the sortie data, not from words like "SS5" in narratives; for R-0060's pattern every report falls on a sortie of its hull that day (S-001 to S-004).
+- The Function 2 user message now starts with that pattern, then "Hulls on the same build, with tomorrow's sortie:" and the hull lines as before.
+- The Function 2 prompt was rewritten to describe both blocks and to weigh two things per hull: its own confirmed history, and whether tomorrow's mission conditions match the pattern. Either makes a Hold candidate; neither makes a Monitor candidate. The reason must say which it rests on. The earlier "strong Hold candidate" sentence is folded into this.
+- Live check on R-0060 with R-0042, R-0050 and R-0055 confirmed, 3 calls: all three returned Hold for USV-03, USV-07, USV-09 and Monitor for USV-05, USV-12, with no dropped or missing hulls.

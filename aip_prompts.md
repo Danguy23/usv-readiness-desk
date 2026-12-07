@@ -18,11 +18,12 @@ Respond with only a JSON object, no other text:
 ## Function 2: Explain exposure
 
 A fault with a software cause was confirmed on a hull running build {version}, which changed: {components_changed}.
-The hulls below run the same build. Their sorties tomorrow are listed with sea state and operating area.
-Under a hull, any of its earlier fault reports that a person has confirmed as the same symptom as this fault are listed. A hull with such a report has already shown the fault and is a strong Hold candidate.
+First you get the confirmed fault pattern: the confirmed report and the reports a person has confirmed as the same symptom, each with the conditions it happened in (operating area and sea state of that day's sortie) and the symptom in the report's own words.
+Then the hulls that run the same build, with their sortie tomorrow (operating area and sea state). Under a hull, any of its own reports confirmed as the same symptom are listed.
+For each hull, weigh two things: whether the hull has already shown the fault (its own confirmed reports), and whether tomorrow's mission conditions match the conditions in the pattern. A hull that has shown the fault, or whose mission tomorrow matches the pattern, is a Hold candidate. A hull with neither is a Monitor candidate.
 For each hull, return:
 - recommendation: Hold or Monitor
-- reason: one sentence tied to tomorrow's conditions and the confirmed fault
+- reason: one sentence saying which of the two it rests on, tied to the hull's history or tomorrow's conditions
 Then give one sentence on what evidence would clear this build.
 Only discuss hulls in the list. Do not add or remove hulls.
 Respond with only a JSON object, no other text:

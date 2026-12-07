@@ -173,7 +173,15 @@ def test_exposure_user_message_has_no_own_reports(conn):
     out = ai.explain_exposure("R-0060", client=client, conn=conn)
     call = client.calls[0]
     user = call["messages"][0]["content"]
-    assert user.splitlines() == [
+    lines = user.splitlines()
+    assert lines[:2] == [
+        "Confirmed fault pattern:",
+        '- R-0060 (confirmed report), USV-11, 2026-12-11, sortie S-004, operating area Offshore Box A, sea state 5: '
+        '"USV-11 2215 nav froze right at comms switchover to satcom, DIW ~8 min in SS5. cycled autonomy stack remote, '
+        'recovered. RTB early, hull and thrusters look fine"']
+    assert lines[2:5] == ["Sea states in the pattern: 5. Operating areas in the pattern: Offshore Box A.", "",
+                          "Hulls on the same build, with tomorrow's sortie:"]
+    assert lines[5:] == [
         "USV-03: sortie S-005, operating area Offshore Box A, sea state 5",
         "USV-05: sortie S-007, operating area Harbor, sea state 1",
         "USV-07: no sortie tomorrow",

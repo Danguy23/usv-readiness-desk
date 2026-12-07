@@ -177,6 +177,30 @@ def confirmed_same_symptom(report_id, conn=None) -> list[dict]:
         ))
 
 
+def fault_pattern(report_id, conn=None) -> dict:
+    """The confirmed fault pattern for a confirmed software-cause report, computed from the data: the
+    report itself plus every report a person confirmed as the same symptom, each with the conditions it
+    happened in (that hull's sortie on the report's date: operating area, sea state) and the symptom in
+    the report's words (the confirmed quote for a linked report, the narrative for the report itself)."""
+    with _conn(conn) as c:
+        report = _confirmed_software_report(report_id, c)
+        rows = [{**{k: report[k] for k in ("report_id", "hull_id", "reported_at", "narrative")},
+                 "role": "confirmed report", "symptom": report["narrative"]}]
+        for r in confirmed_same_symptom(report_id, conn=c):
+            rows.append({**{k: r[k] for k in ("report_id", "hull_id", "reported_at", "narrative")},
+                         "role": "confirmed same symptom", "symptom": r["matching_words"] or r["narrative"]})
+        for r in rows:
+            s = c.execute("SELECT sortie_id, operating_area, sea_state FROM sortie"
+                          " WHERE assigned_hull_id = ? AND sortie_date = ? ORDER BY sortie_id",
+                          (r["hull_id"], r["reported_at"][:10])).fetchone()
+            r.update(dict(s) if s else {"sortie_id": None, "operating_area": None, "sea_state": None})
+        return {
+            "reports": rows,
+            "sea_states": sorted({r["sea_state"] for r in rows if r["sea_state"] is not None}),
+            "areas": sorted({r["operating_area"] for r in rows if r["operating_area"]}),
+        }
+
+
 def pending_link_proposals(related_id, conn=None) -> list[dict]:
     """AI-proposed links naming `related_id` that no one has decided yet: [{report_id, matching_words}]."""
     with _conn(conn) as c:
