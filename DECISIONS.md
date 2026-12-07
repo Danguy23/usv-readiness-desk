@@ -1,0 +1,52 @@
+# DECISIONS.md
+
+Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied from PLAN.md section 7 (revision 3). Section 4 lists routine choices made during the build.
+
+## 1. Decisions made (2026-12-06)
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Which hulls are exposed? | Written rule with a left join: for R-0060 that is 03, 05, 07, 09, 12. 07 and 12 show "no sortie tomorrow". No `already_reported` flag. The Exposure view shows "own reports (14d)" per exposed hull (count, expandable to ids and narratives), computed on read and not sent to the model |
+| 2 | Reassignment rules | Four rules: Ready, class match, not on an implicated build, not already assigned to another sortie that day |
+| 3 | JSON output and verbatim prompts | `aip_prompts.md` carries the two "Respond with only a JSON object" blocks. Prompts load fully verbatim; no format block in code |
+| 4 | Reset and eval results | Reset keeps `eval_run` and `eval_result` |
+| 5 | Reporting hull | "Hold reporting hull" button on the Exposure view. No automatic holds anywhere |
+| 6 | Pass rate definition | Report both run-level (of 30) and report-level (of 10, all 3 runs must pass) |
+| 7 | Priority scale | 1 is highest |
+
+## 2. Accepted defaults (from revision 1)
+
+- Columns renamed: `class` -> `vessel_class`, `date` -> `sortie_date`, `timestamp` -> `reported_at`.
+- `proposal_json` and `confirmed_at` added to `fault_report`.
+- Exposure recommendations persisted in two small tables, not Streamlit session state.
+- A held hull stays as `assigned_hull_id` on its sortie; only coverage flips.
+- One decision per (hull, report). To change one, use Reset.
+- `confirm_assessment` works on an Unreviewed report.
+- "Tomorrow" is the constant `2026-12-13`. The app never reads the system clock for demo logic.
+- Sampling settings left at the model default.
+- Single `app.py` with sidebar navigation.
+- Past sorties load as `Covered` and are not shown on the board.
+- `config.py` and `queries.py` as separate files.
+
+## 3. Defaults introduced by the decisions
+
+- Placeholders filled by text replacement, never `str.format()` (decision 3).
+- Retry is an identical resend, with no corrective text (decision 3).
+- An enclosing code fence around otherwise valid JSON is stripped, not treated as a failure.
+- "Own reports (14d)" uses the 14 days before the selected confirmed report, the same window `assess_fault` uses for history. It is computed on read, not stored, and not sent to the model (decision 1).
+- The Function 2 example in `aip_prompts.md` names USV-03. If a confirmed report ever comes from USV-03, the model may echo it; the drop-and-log filter removes it (decision 3).
+- `apply_hold` requires the hull to be `Ready` (decision 5).
+- Reset drops and recreates tables instead of deleting the db file; `eval_result.report_id` is not a foreign key (decision 4).
+- Eligibility reasons are reported in a fixed order: status, class, build, assignment (decision 2).
+- USV-07 and USV-12 get no decision in the scripted demo.
+
+## 4. Routine choices made during the build
+
+- Files live in the repo root (`usv-readiness-desk/`) rather than a `usv-desk/` subfolder; the repo already existed, so `git init` was skipped.
+- `ANTHROPIC_API_KEY` is read by `config.api_key()`: the environment variable if set, otherwise the git-ignored `.env` file. It is passed straight to the client for model calls only, never exported to `os.environ`, never in code or the db.
+- System Python had no venv module; `python3.14-venv` was installed by the user before Step 0 completed.
+- `tests/conftest.py` holds the shared fixture (fresh db in a temp folder from the real CSVs) and puts the repo root on `sys.path`.
+- `queries.py` also holds the plain read helpers the app needs (get report/vessel/sortie/build, saved exposure, decisions, fleet, tomorrow's sorties, cleaning stats, row counts, ai_log, latest eval run), so `app.py` never runs SQL.
+- `hull_eligibility(sortie_id)` lists same-class hulls; `queries.hull_eligibility_for(sortie_id, hull_id)` applies the same four checks to any hull, so `reassign_sortie` can report "wrong class" for a hull outside the list.
+- `build_db()` reads and validates all CSVs before touching the db, then drops and recreates in one transaction, so a bad input leaves the existing db intact.
+- Audit timestamps (`confirmed_at`, `decided_at`, `ai_log.created_at`) use the wall clock; demo logic never does (it uses `TOMORROW`).
