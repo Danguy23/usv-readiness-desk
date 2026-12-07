@@ -145,6 +145,17 @@ def section(title):
 
 # ---------------------------------------------------------------- helpers
 
+def vkey(name):
+    """Key for a widget that holds a value (picker, text box, checkbox).
+
+    It changes on every Reset. The browser keeps a widget's last value under its key and sends it
+    back on the next click; a new key makes it start fresh, so after Reset the picker and the page
+    body always agree (review: Reset left the picker on R-0058 while the body showed R-0060).
+    """
+    epoch = st.session_state.get("epoch", 0)
+    return name if not epoch else f"{name}~{epoch}"
+
+
 def flash(kind, message):
     st.session_state.setdefault("flash", []).append((kind, message))
 
@@ -164,6 +175,30 @@ def run_action(fn, *args, success=None):
     if success:
         flash("success", success(out) if callable(success) else success)
     return True
+
+
+def run_confirm(rid, fields):
+    """Confirm an assessment; after a software cause, offer the way on to its Exposure view."""
+    def done(o):
+        if o["implicated_build"]:
+            st.session_state["just_confirmed"] = rid
+        return f"{rid} Confirmed. Implicated build: {o['implicated_build'] or 'none'}."
+    return run_action(actions.confirm_assessment, rid, fields, success=done)
+
+
+def open_exposure(rid):
+    st.session_state.pop("just_confirmed", None)
+    st.session_state["page"] = "Exposure view"
+    st.session_state["exposure_select"] = rid
+
+
+def next_step_after_confirm():
+    """After a software-cause Confirm: a button to its Exposure view (no dead end)."""
+    rid = st.session_state.get("just_confirmed")
+    if rid and queries.get_report(rid) and queries.get_report(rid)["implicated_build"]:
+        with st.container(horizontal=True, horizontal_alignment="left", gap="small"):
+            st.button(f"Open Exposure view for {rid}", key=f"open_exposure:{rid}", type="primary",
+                      icon=":material/crisis_alert:", on_click=open_exposure, args=(rid,))
 
 
 def int_or_blank(value):
@@ -196,14 +231,14 @@ def apply_pending_open():
         return
     object_type, object_id = pending
     trail = st.session_state.get("ex_trail", [])
-    here = (st.session_state.get("ex_type"), st.session_state.get("ex_id"))
+    here = (st.session_state.get(vkey("ex_type")), st.session_state.get(vkey("ex_id")))
     if st.session_state.get("page") == "Explorer" and all(here):
         trail = [t for t in trail if t != here] + [here]
     trail = [t for t in trail if t != (object_type, object_id)] + [(object_type, object_id)]
     st.session_state["ex_trail"] = trail[-8:]
     st.session_state["page"] = "Explorer"
-    st.session_state["ex_type"] = object_type
-    st.session_state["ex_id"] = object_id
+    st.session_state[vkey("ex_type")] = object_type
+    st.session_state[vkey("ex_id")] = object_id
     st.session_state["nav"] = st.session_state.get("nav", 0) + 1  # fresh table widgets, no stale selection
 
 
@@ -232,10 +267,10 @@ def link_row(items, ctx, prefix=None):
 
 def id_table(rows, key, **kwargs):
     """st.dataframe whose id cells (hull, build, report, sortie columns) open the object in the Explorer."""
-    wkey = f"tbl:{key}:{st.session_state.get('nav', 0)}"
+    tkey = vkey(f"tbl:{key}:{st.session_state.get('nav', 0)}")
 
     def on_select():
-        state = st.session_state.get(wkey)
+        state = st.session_state.get(tkey)
         cells = (state or {}).get("selection", {}).get("cells", []) if isinstance(state, dict) else \
             getattr(getattr(state, "selection", None), "cells", [])
         for cell in cells:
@@ -247,7 +282,7 @@ def id_table(rows, key, **kwargs):
 
     if len(rows) <= 20:
         kwargs.setdefault("height", 28 * (len(rows) + 1) + 3)
-    st.dataframe(rows, key=wkey, on_select=on_select, selection_mode="single-cell", hide_index=True,
+    st.dataframe(rows, key=tkey, on_select=on_select, selection_mode="single-cell", hide_index=True,
                  row_height=28, **kwargs)
 
 
@@ -261,17 +296,17 @@ def assessment_fields(report, prefix=""):
     subsystem = st.selectbox(
         "Subsystem", SUBSYSTEMS,
         index=SUBSYSTEMS.index(report["subsystem"]) if proposed else None,
-        placeholder="Choose a subsystem", key=f"{prefix}subsystem:{k}",
+        placeholder="Choose a subsystem", key=vkey(f"{prefix}subsystem:{k}"),
     )
     severity = st.selectbox(
         "Severity", [1, 2, 3, 4], format_func=SEVERITY_LABELS.get,
         index=report["severity"] - 1 if proposed else None,
-        placeholder="Choose a severity", key=f"{prefix}severity:{k}",
+        placeholder="Choose a severity", key=vkey(f"{prefix}severity:{k}"),
     )
     software_cause = st.checkbox(
-        "Software cause", value=bool(report["software_cause"]) if proposed else False, key=f"{prefix}software:{k}"
+        "Software cause", value=bool(report["software_cause"]) if proposed else False, key=vkey(f"{prefix}software:{k}")
     )
-    rationale = st.text_area("Rationale", value=report["rationale"] if proposed else "", key=f"{prefix}rationale:{k}")
+    rationale = st.text_area("Rationale", value=report["rationale"] if proposed else "", key=vkey(f"{prefix}rationale:{k}"))
     return {"subsystem": subsystem, "severity": severity, "software_cause": software_cause, "rationale": rationale}
 
 
@@ -281,12 +316,18 @@ def page_review_queue(key_ok):
         st.info("No reports are waiting for review.")
         return
     by_id = {r["report_id"]: r for r in queue}
+    key = vkey("queue_pick")
+    # After Assess or Confirm the selection is set again through session state, which makes the
+    # browser redraw the picker with the new status label (it keeps the old label otherwise).
+    if "queue_select" in st.session_state:
+        wanted = st.session_state.pop("queue_select")
+        st.session_state[key] = wanted if wanted in by_id else next(iter(by_id))
     rid = st.selectbox(
         "Report (newest first)",
         list(by_id),
         format_func=lambda i: f"{i} · {fmt_time(by_id[i]['reported_at'])} · {by_id[i]['hull_id']} · "
                               f"{by_id[i]['review_status']}",
-        key="queue_pick",
+        key=key,
     )
     report = by_id[rid]
     vessel = queries.get_vessel(report["hull_id"])
@@ -329,10 +370,11 @@ def page_review_queue(key_ok):
             with st.spinner("Asking the model..."):
                 run_action(ai.assess_fault, rid,
                            success=lambda o: f"{rid}: proposal stored, status Proposed. Review it, then Confirm.")
+            st.session_state["queue_select"] = rid
             st.rerun()
         if confirm:
-            run_action(actions.confirm_assessment, rid, fields,
-                       success=lambda o: f"{rid} Confirmed. Implicated build: {o['implicated_build'] or 'none'}.")
+            if run_confirm(rid, fields):
+                st.session_state["queue_select"] = None  # rid left the queue: show the new top report
             st.rerun()
 
 
@@ -344,10 +386,13 @@ def page_exposure(key_ok):
         st.info("Confirm a software-cause report first")
         return
     by_id = {r["report_id"]: r for r in reports}
+    key = vkey("exposure_pick")
+    if st.session_state.get("exposure_select") in by_id:
+        st.session_state[key] = st.session_state.pop("exposure_select")
     rid = st.selectbox(
         "Confirmed software-cause report", list(by_id),
         format_func=lambda i: f"{i} · {by_id[i]['hull_id']} · build {by_id[i]['implicated_build']}",
-        key="exposure_pick",
+        key=key,
     )
     report = by_id[rid]
     build = queries.get_build(report["implicated_build"])
@@ -370,7 +415,7 @@ def page_exposure(key_ok):
         if hull in decisions:
             show_decision(decisions[hull])
         else:
-            reason = st.text_input("Reason", key=f"rh_reason:{rid}")
+            reason = st.text_input("Reason", key=vkey(f"rh_reason:{rid}"))
             if st.button("Hold reporting hull", key="hold_reporting"):
                 run_action(actions.apply_hold, hull, rid, reason, "Manual",
                            success=lambda o: f"{hull} Held. Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
@@ -434,7 +479,7 @@ def page_exposure(key_ok):
                 continue
             ai_reason = rec["reason"] if rec else ""
             stamp = exposure["created_at"] if exposure else "none"
-            reason = st.text_area("Reason", value=ai_reason, key=f"reason:{rid}:{hid}:{stamp}")
+            reason = st.text_area("Reason", value=ai_reason, key=vkey(f"reason:{rid}:{hid}:{stamp}"))
             a, r = st.columns(2)
             if a.button("Accept hold", key=f"accept:{hid}"):
                 source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
@@ -508,7 +553,7 @@ def page_sortie_board():
             hulls = queries.hull_eligibility(sid)
             eligible = [h["hull_id"] for h in hulls if h["eligible"]]
             if eligible:
-                pick = st.selectbox("Eligible hulls", eligible, key=f"reassign_pick:{sid}")
+                pick = st.selectbox("Eligible hulls", eligible, key=vkey(f"reassign_pick:{sid}"))
                 if st.button("Reassign", key=f"reassign:{sid}"):
                     run_action(actions.reassign_sortie, sid, pick,
                                success=lambda o: f"{sid} reassigned from {o['previous_hull_id']} to {o['new_hull_id']}. Covered.")
@@ -599,24 +644,24 @@ def neighborhood_graph(object_type, object_id):
 
 
 def ex_type_changed():
-    st.session_state.pop("ex_id", None)
+    st.session_state.pop(vkey("ex_id"), None)
 
 
 def page_explorer():
     types = list(queries.OBJECT_TYPES)
     c1, c2 = st.columns([1, 3])
     with c1:
-        object_type = st.selectbox("Object type", types, key="ex_type", on_change=ex_type_changed)
+        object_type = st.selectbox("Object type", types, key=vkey("ex_type"), on_change=ex_type_changed)
     objects = queries.list_objects(object_type)
     if not objects:
         st.info(f"There are no {object_type} objects yet.")
         return
     ids = [o["id"] for o in objects]
     labels = {o["id"]: o["label"] for o in objects}
-    if st.session_state.get("ex_id") not in ids:
-        st.session_state["ex_id"] = ids[0]
+    if st.session_state.get(vkey("ex_id")) not in ids:
+        st.session_state[vkey("ex_id")] = ids[0]
     with c2:
-        object_id = st.selectbox("Object", ids, format_func=labels.get, key="ex_id")
+        object_id = st.selectbox("Object", ids, format_func=labels.get, key=vkey("ex_id"))
 
     # Objects reached by navigation (links, table cells, graph), most recent last.
     trail = [t for t in st.session_state.get("ex_trail", []) if t != (object_type, object_id)]
@@ -672,8 +717,7 @@ def explorer_actions(object_type, object_id):
                 st.markdown(f"**Confirm assessment** of {rid}")
                 fields = assessment_fields(queries.get_report(rid), prefix="ex_")
                 if st.button("Confirm assessment", key=f"ex_confirm:{rid}", type="primary"):
-                    run_action(actions.confirm_assessment, rid, fields,
-                               success=lambda o: f"{rid} Confirmed. Implicated build: {o['implicated_build'] or 'none'}.")
+                    run_confirm(rid, fields)
                     st.rerun()
         elif a["action"] in ("apply_hold", "reject_hold"):
             holds.setdefault((a["hull_id"], a["report_id"]), []).append(a["action"])
@@ -681,7 +725,7 @@ def explorer_actions(object_type, object_id):
             sid = a["sortie_id"]
             with st.container(border=True):
                 st.markdown(f"**Reassign {sid}** to an eligible hull")
-                pick = st.selectbox("Eligible hulls", a["options"], key=f"ex_pick:{sid}")
+                pick = st.selectbox("Eligible hulls", a["options"], key=vkey(f"ex_pick:{sid}"))
                 if st.button("Reassign", key=f"ex_reassign:{sid}", type="primary"):
                     run_action(actions.reassign_sortie, sid, pick,
                                success=lambda o: f"{sid} reassigned from {o['previous_hull_id']} to {o['new_hull_id']}. Covered.")
@@ -695,7 +739,7 @@ def explorer_actions(object_type, object_id):
             st.markdown(f"**Hold decision** for {hid} (re {rid})" +
                         (f" · AI recommendation: {pill_html(rec['recommendation'])}" if rec else ""),
                         unsafe_allow_html=True)
-            reason = st.text_area("Reason", value=ai_reason, key=f"ex_reason:{hid}:{rid}")
+            reason = st.text_area("Reason", value=ai_reason, key=vkey(f"ex_reason:{hid}:{rid}"))
             b1 = b2 = st.container(horizontal=True, horizontal_alignment="left", gap="small")
             if "apply_hold" in kinds and b1.button("Apply hold", key=f"ex_apply:{hid}:{rid}", type="primary"):
                 source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
@@ -788,6 +832,7 @@ def page_evals():
 
 def go_to(page):
     st.session_state["page"] = page
+    st.session_state.pop("just_confirmed", None)
 
 
 def icon_rail():
@@ -803,7 +848,9 @@ def icon_rail():
             if st.button("", key="reset", icon=":material/restart_alt:", type="tertiary",
                          help="Reset demo: rebuild the data from the CSVs. Eval results are kept."):
                 pipeline.build_db(db_path=DB_PATH)
+                epoch = st.session_state.get("epoch", 0) + 1
                 st.session_state.clear()
+                st.session_state["epoch"] = epoch  # every value widget gets a new key (see vkey)
                 st.session_state["page"] = PAGES[0]
                 flash("success", "Demo reset to the start state.")
                 st.rerun()
@@ -828,6 +875,8 @@ def main():
     if not key_ok:
         st.warning("ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works.")
     show_flash()
+    if page in ("Review queue", "Explorer"):
+        next_step_after_confirm()
     if page == "Review queue":
         page_review_queue(key_ok)
     elif page == "Exposure view":

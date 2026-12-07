@@ -111,3 +111,11 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - Neighborhood graph: physics is off and node positions come from `graph_layout.radial_layout` (selected object in the center, linked objects evenly on a ring sized to their number, a build's sorties fanned out beyond their hull). Nothing moves after load; a dragged node stays where it is dropped and nothing else moves. Edges are straight, edge labels sit horizontally at the edge midpoint on a background patch, and fonts are larger because the viewer scales the drawing to fit its frame. `tests/test_graph_layout.py` checks, for every object in a demo-state db, that no two edge labels overlap and no two nodes are closer than 100 px.
 - The graph `Config` width is set to "100%" after construction: the component turns a `width` argument into "<width>px".
 - Review queue: "Assess with AI" and "Confirm" sit side by side, left-aligned, in a horizontal container under the Actions heading (the Explorer's Apply/Reject hold buttons use the same pattern).
+
+## 5. Revision 4: Batch A from review/REVIEW.md
+
+### A1: review queue bugs
+- Reset bug reproduced in headless Chromium before fixing: pick R-0058, Reset, and the picker still showed R-0058 while the body showed R-0060; the next click acted on R-0058. Cause: the browser keeps a widget's last value under its key and sends it back on the next click, and clearing session state does not reach the browser.
+- Fix: every widget that holds a value (pickers, text boxes, checkboxes, table selections) takes its key from `app.vkey(name)`, which appends `~<n>` after the n-th Reset (no suffix before the first, so existing keys and tests are unchanged). Reset keeps only the counter when it clears session state. Buttons keep fixed keys; they hold no value.
+- Stale picker label after Assess, also reproduced on the old code (picker "Unreviewed", body "Proposed"). Fix: after Assess the selection is set again through session state, which makes Streamlit send the value to the browser and redraw the label. After Confirm the picker moves to the new top of the queue the same way.
+- After a Confirm with a software cause (from the Review queue or the Object view), a primary button "Open Exposure view for <id>" appears and opens that report in the Exposure view. It disappears once used or when another page is chosen from the rail.
