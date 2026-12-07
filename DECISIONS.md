@@ -50,3 +50,9 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - `hull_eligibility(sortie_id)` lists same-class hulls; `queries.hull_eligibility_for(sortie_id, hull_id)` applies the same four checks to any hull, so `reassign_sortie` can report "wrong class" for a hull outside the list.
 - `build_db()` reads and validates all CSVs before touching the db, then drops and recreates in one transaction, so a bad input leaves the existing db intact.
 - Audit timestamps (`confirmed_at`, `decided_at`, `ai_log.created_at`) use the wall clock; demo logic never does (it uses `TOMORROW`).
+- Model calls use `max_tokens=16000` and otherwise the model defaults (thinking, effort, sampling), consistent with "sampling settings left at the model default".
+- The server-side refusal fallback is not enabled: it could answer from a model other than `config.MODEL` and blur `eval_run.model`. A refusal (`stop_reason=refusal`) is logged as `api_error` and counts as a failed attempt.
+- Any failed attempt (API error, refusal, invalid JSON, invalid fields) triggers the one identical resend. The SDK's own transport retries (429/5xx) happen inside an attempt.
+- Function 1 user message labels: "Fault report narrative", "Comms dropouts, last 7 days", "Other fault reports from this hull, last 14 days" (id, time, narrative, newest first, or "none"). Report id, hull id and time are not sent.
+- Function 2 user message: `USV-03: sortie S-005, operating area Offshore Box A, sea state 5` or `USV-07: no sortie tomorrow`. Priority is not sent (the prompt names sea state and operating area only).
+- Exposure replies are validated strictly (exactly `hulls` and `clearing_evidence`; each hull exactly `hull_id`, `recommendation`, `reason`) before the drop/missing filter runs. Re-running `explain_exposure` for the same report replaces the saved run.
