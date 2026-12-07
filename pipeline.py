@@ -146,7 +146,7 @@ CREATE TABLE ai_log (
     attempt    INTEGER NOT NULL,
     outcome    TEXT NOT NULL CHECK (outcome IN
                ('ok', 'invalid_json', 'invalid_fields', 'dropped_hull', 'missing_hull', 'dropped_report',
-                'api_error')),
+                'trailing_text', 'extra_keys', 'api_error')),
     detail     TEXT
 );
 """

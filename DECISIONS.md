@@ -213,3 +213,11 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - The Evals page and README explanations say the same: subsystem and severity are gettable, software cause is not. `tools/make_review_history.py` records R-0032's stored assessment as Autonomy / 3 too, so the stored assessment still matches its label; `review_history.csv` was regenerated (one row changed). The follow-up R-0034 stays Comms / 3.
 - The evals code has no re-scoring path (each `eval_result` row stores the labels it was scored against), so Function 1 was re-run (eval run 5, 30 calls) rather than re-scoring run 4.
 - Run 5: run-level 23/30, report-level 7/10. Subsystem 26/30, severity exact 21/30, severity within 1 29/30, software cause 23/30. R-0032 now fails only on software cause (Autonomy / 2 / software x3). R-0002 run 3 is an error: both attempts broke the JSON contract (extra text after the object, then an extra `rationale_note` key), so it counts as a failed run on every field.
+
+## 7. Parsing robustness and public hosting
+
+### 0. Parsing robustness
+- `ai.parse_json_reply(text)` parses the first JSON value (after whitespace and an optional opening code fence) with `json.JSONDecoder.raw_decode` and returns it with any trailing text; a closing fence alone is not trailing text. Text before the JSON is still invalid. `parse_reply` keeps its old signature (value only).
+- `ai.drop_extra_keys(obj, function)` removes keys outside each function's schema, at the top level and in list items (`hulls[i]`, `related[i]`), and returns the dropped paths. Validation then runs as before on the cleaned object, so a missing required key or a bad value still fails and triggers the identical resend.
+- Both are logged to `ai_log` on the attempt they happen, before its `ok` row: `trailing_text` (character count and the first 300 characters) and `extra_keys` ("dropped rationale_note", "dropped confidence, hulls[0].risk_score"). The `ai_log.outcome` CHECK gains both values; an older db is rebuilt on start by the schema check.
+- Eval run 5's R-0002 error (JSON followed by text, then an extra `rationale_note` key) would now pass parsing. Evals were not re-run, as instructed.

@@ -83,18 +83,59 @@ def fill_prompt(text: str, values: dict) -> str:
 
 # ---------------------------------------------------------------- parsing and validation
 
-def parse_reply(text: str):
-    """Parse JSON after trimming whitespace; an enclosing code fence is stripped."""
+def parse_json_reply(text: str) -> tuple:
+    """Parse the first JSON value in a reply. Returns (value, trailing_text).
+
+    The reply must start with the JSON (after whitespace and an optional opening code fence such as
+    ```json). Anything after the first complete JSON value is returned as trailing text (a closing fence
+    alone does not count), so the caller can log it instead of failing. Text before the JSON is still
+    invalid."""
     s = text.strip()
-    if s.startswith("```") and s.endswith("```") and len(s) >= 6:
-        s = s[3:-3]
+    if s.startswith("```"):
         first_newline = s.find("\n")
-        if first_newline != -1 and s[:first_newline].strip().isalpha():
-            s = s[first_newline + 1:]  # language tag such as ```json
-        elif s[:4].lower() == "json":
+        tag = s[3:first_newline].strip() if first_newline != -1 else ""
+        s = s[first_newline + 1:] if first_newline != -1 and (tag == "" or tag.isalpha()) else s[3:]
+        if s[:4].lower() == "json" and not s[4:5].isalpha():
             s = s[4:]
         s = s.strip()
-    return json.loads(s)
+    value, end = json.JSONDecoder().raw_decode(s)
+    trailing = s[end:].strip()
+    if trailing.startswith("```"):
+        trailing = trailing[3:].strip()
+    return value, trailing
+
+
+def parse_reply(text: str):
+    """The parsed JSON value only (see parse_json_reply)."""
+    return parse_json_reply(text)[0]
+
+
+# Expected keys per function: the top level and, for a list field, each item. Unknown keys are dropped
+# (and logged as extra_keys) before validation; required keys and values stay strict.
+SCHEMAS = {
+    "assess_fault": ({"subsystem", "severity", "software_cause", "rationale"}, None, None),
+    "explain_exposure": ({"hulls", "clearing_evidence"}, "hulls", {"hull_id", "recommendation", "reason"}),
+    "find_related": ({"notes", "related"}, "related", {"report_id", "matching_words"}),
+}
+
+
+def drop_extra_keys(obj, function) -> tuple:
+    """(object without unknown keys, ["path.key", ...] dropped). Non-dict values are returned as they are,
+    for validation to reject."""
+    top, list_key, item_keys = SCHEMAS[function]
+    if not isinstance(obj, dict):
+        return obj, []
+    dropped = [k for k in obj if k not in top]
+    clean = {k: v for k, v in obj.items() if k in top}
+    if list_key and isinstance(clean.get(list_key), list):
+        items = []
+        for i, item in enumerate(clean[list_key]):
+            if isinstance(item, dict):
+                dropped += [f"{list_key}[{i}].{k}" for k in item if k not in item_keys]
+                item = {k: v for k, v in item.items() if k in item_keys}
+            items.append(item)
+        clean[list_key] = items
+    return clean, dropped
 
 
 def validate_assessment(obj) -> list[str]:
@@ -220,12 +261,17 @@ def _call_validated(client, c, function, report_id, system, user, validate):
             errors.append(str(e))
             continue
         try:
-            obj = parse_reply(text)
+            obj, trailing = parse_json_reply(text)
         except (json.JSONDecodeError, ValueError) as e:
             detail = f"{e}; reply: {text[:500]}"
             _log(c, function, report_id, attempt, "invalid_json", detail)
             errors.append(f"invalid JSON ({e})")
             continue
+        if trailing:  # tolerated: the first JSON object is the answer
+            _log(c, function, report_id, attempt, "trailing_text", f"{len(trailing)} characters dropped: {trailing[:300]}")
+        obj, dropped = drop_extra_keys(obj, function)
+        if dropped:  # tolerated: unknown keys are ignored, required ones are still checked
+            _log(c, function, report_id, attempt, "extra_keys", "dropped " + ", ".join(dropped))
         problems = validate(obj)
         if problems:
             detail = "; ".join(problems) + f"; reply: {text[:500]}"
