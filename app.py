@@ -511,19 +511,8 @@ def page_exposure(key_ok):
                 continue
             if cleared:
                 continue
-            ai_reason = rec["reason"] if rec else ""
-            stamp = exposure["created_at"] if exposure else "none"
-            reason = st.text_area("Reason", value=ai_reason, key=vkey(f"reason:{rid}:{hid}:{stamp}"))
-            a, r = st.columns(2)
-            if a.button("Accept hold", key=f"accept:{hid}"):
-                source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
-                run_action(actions.apply_hold, hid, rid, reason, source, who,
-                           success=lambda o: f"{hid} Held ({source}). Sorties uncovered: "
-                                             f"{', '.join(o['sorties_uncovered']) or 'none'}.")
-                st.rerun()
-            if r.button("Reject hold", key=f"reject:{hid}"):
-                run_action(actions.reject_hold, hid, rid, reason, who, success=f"Hold on {hid} rejected.")
-                st.rerun()
+            hold_decision_form(hid, rid, rec, who, {"apply_hold", "reject_hold"}, "",
+                               exposure["created_at"] if exposure else "none")
 
     if exposure:
         st.divider()
@@ -617,7 +606,7 @@ def decided_by_field():
 
 def show_decision(d, who=None):
     """A hold decision, its lifecycle, and (for an active hold) a Lift hold form."""
-    icon = "Held" if d["outcome"] == "Accepted" else "Hold rejected"
+    icon = "Held" if d["outcome"] == "Accepted" else "Not held"
     source = "AI recommendation accepted" if d["source"] == "AI" else "manual"
     st.markdown(f"**Decision: {icon}** {badge(d['outcome'])} ({source}, decided by {d['decided_by']}, "
                 f"{fmt_time(d['decided_at'])}): {d['reason']}")
@@ -626,6 +615,63 @@ def show_decision(d, who=None):
     elif d["outcome"] == "Accepted" and who is not None:
         with st.expander(f"Lift hold on {d['hull_id']}"):
             lift_hold_form(d["hull_id"], who, f"dec{d['decision_id']}")
+
+
+def override_problem(reason, ai_reason):
+    """An override needs the person's own reason: not blank, and not the AI's text left in the box."""
+    if not reason.strip() or reason.strip() == (ai_reason or "").strip():
+        return "To override the recommendation, type your own reason."
+    return None
+
+
+def hold_decision_form(hid, rid, rec, who, kinds, prefix, stamp):
+    """One hull's hold decision. With an AI recommendation: "Accept recommendation" (source AI) and the
+    override that goes against it ("Override: hold" / "Override: don't hold", own reason required, source
+    Manual). Without one: "Hold" / "Don't hold" (reason required, Manual). The reason box is pre-filled
+    only with an AI Hold reason, so it never holds a hull with a reason that argues against holding.
+    `kinds` are the actions available ({"apply_hold", "reject_hold"})."""
+    ai_reason = rec["reason"] if rec else ""
+    hold_rec = bool(rec) and rec["recommendation"] == "Hold"
+    label = ("Reason (the AI's; edit it, or replace it to override)" if hold_rec else
+             "Your reason (required to override)" if rec else "Reason")
+    reason = st.text_area(label, value=ai_reason if hold_rec else "", key=vkey(f"{prefix}reason:{rid}:{hid}:{stamp}"))
+    row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
+    held = lambda src: (lambda o: f"{hid} Held ({src}). Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
+    clicked = None
+    if rec:
+        accept_kind = "apply_hold" if hold_rec else "reject_hold"
+        if accept_kind in kinds and row.button("Accept recommendation", key=f"{prefix}accept_rec:{hid}:{rid}",
+                                               type="primary", help=f"Record the AI's {rec['recommendation']} (source AI)"):
+            clicked = ("accept", accept_kind)
+        override_kind = "reject_hold" if hold_rec else "apply_hold"
+        override_label = "Override: don't hold" if hold_rec else "Override: hold"
+        if override_kind in kinds and row.button(override_label, key=f"{prefix}{'release' if hold_rec else 'hold'}:{hid}:{rid}",
+                                                 help="Your own decision against the recommendation (source Manual)"):
+            clicked = ("override", override_kind)
+    else:
+        if "apply_hold" in kinds and row.button("Hold", key=f"{prefix}hold:{hid}:{rid}"):
+            clicked = ("manual", "apply_hold")
+        if "reject_hold" in kinds and row.button("Don't hold", key=f"{prefix}release:{hid}:{rid}"):
+            clicked = ("manual", "reject_hold")
+    if clicked is None:
+        return
+    how, kind = clicked
+    if how == "accept":
+        text = reason if reason.strip() else ai_reason
+        if kind == "apply_hold":
+            run_action(actions.apply_hold, hid, rid, text, "AI", who, success=held("AI recommendation accepted"))
+        else:
+            run_action(actions.reject_hold, hid, rid, text, who, "AI",
+                       success=f"{hid} not held (AI recommendation accepted).")
+    else:
+        problem = override_problem(reason, ai_reason) if how == "override" else None
+        if problem:
+            flash("error", problem)
+        elif kind == "apply_hold":
+            run_action(actions.apply_hold, hid, rid, reason, "Manual", who, success=held("Manual"))
+        else:
+            run_action(actions.reject_hold, hid, rid, reason, who, "Manual", success=f"{hid} not held (Manual).")
+    st.rerun()
 
 
 def lift_hold_form(hull_id, who, ctx):
@@ -929,22 +975,12 @@ def explorer_actions(object_type, object_id):
     for (hid, rid), kinds in holds.items():
         exposure = queries.get_exposure(rid)
         rec = exposure["recommendations"].get(hid) if exposure else None
-        ai_reason = rec["reason"] if rec else ""
         with st.container(border=True):
             st.markdown(f"**Hold decision** for {hid} (re {rid})" +
-                        (f" · AI recommendation: {pill_html(rec['recommendation'])}" if rec else ""),
+                        (f" · AI recommendation: {pill_html(rec['recommendation'])} {html.escape(rec['reason'])}"
+                         if rec else ""),
                         unsafe_allow_html=True)
-            reason = st.text_area("Reason", value=ai_reason, key=vkey(f"ex_reason:{hid}:{rid}"))
-            b1 = b2 = st.container(horizontal=True, horizontal_alignment="left", gap="small")
-            if "apply_hold" in kinds and b1.button("Apply hold", key=f"ex_apply:{hid}:{rid}", type="primary"):
-                source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
-                run_action(actions.apply_hold, hid, rid, reason, source, who,
-                           success=lambda o: f"{hid} Held ({source}). Sorties uncovered: "
-                                             f"{', '.join(o['sorties_uncovered']) or 'none'}.")
-                st.rerun()
-            if "reject_hold" in kinds and b2.button("Reject hold", key=f"ex_reject:{hid}:{rid}"):
-                run_action(actions.reject_hold, hid, rid, reason, who, success=f"Hold on {hid} rejected.")
-                st.rerun()
+            hold_decision_form(hid, rid, rec, who, set(kinds), "ex_", exposure["created_at"] if exposure else "none")
 
 
 # ---------------------------------------------------------------- page 5: Data & model

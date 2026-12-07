@@ -171,7 +171,11 @@ def apply_hold(hull_id: str, report_id: str, reason: str, source: str, decided_b
     return {"decision_id": decision_id, "hull_id": hull_id, "sorties_uncovered": uncovered}
 
 
-def reject_hold(hull_id: str, report_id: str, reason: str, decided_by: str = DEFAULT_DECIDER, conn=None) -> dict:
+def reject_hold(hull_id: str, report_id: str, reason: str, decided_by: str = DEFAULT_DECIDER,
+                source: str = "Manual", conn=None) -> dict:
+    """Decide not to hold a hull. `source` is AI when the person accepted an AI Monitor recommendation."""
+    if source not in ("AI", "Manual"):
+        raise ActionError("source must be AI or Manual")
     if reason is None:
         raise ActionError("A reason is required")
     with _tx(conn) as c:
@@ -180,8 +184,8 @@ def reject_hold(hull_id: str, report_id: str, reason: str, decided_by: str = DEF
             raise ActionError(problem)
         cur = c.execute(
             "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_by, decided_at)"
-            " VALUES (?, ?, 'Rejected', ?, 'Manual', ?, ?)",
-            (hull_id, report_id, reason.strip(), decided_by.strip(), _now()),
+            " VALUES (?, ?, 'Rejected', ?, ?, ?, ?)",
+            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now()),
         )
     return {"decision_id": cur.lastrowid, "hull_id": hull_id}
 

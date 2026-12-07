@@ -255,9 +255,9 @@ def test_actions_render_and_run_from_the_explorer(app):
 
     open_in_explorer(app, "Vessel", "USV-03")
     keys = {b.key for b in app.button if b.key and b.key.startswith("ex_")}
-    assert keys == {"ex_apply:USV-03:R-0060", "ex_reject:USV-03:R-0060"}
-    app.text_area(key="ex_reason:USV-03:R-0060").input("Offshore SS5 tomorrow").run()
-    app.button(key="ex_apply:USV-03:R-0060").click().run()
+    assert keys == {"ex_hold:USV-03:R-0060", "ex_release:USV-03:R-0060"}  # no AI recommendation yet
+    app.text_area(key="ex_reason:R-0060:USV-03:none").input("Offshore SS5 tomorrow").run()
+    app.button(key="ex_hold:USV-03:R-0060").click().run()
     assert [s.value for s in app.success] == ["USV-03 Held (Manual). Sorties uncovered: S-005."]
     assert not [b for b in app.button if b.key and b.key.startswith("ex_")]  # decided: no hold buttons left
     assert [b.key for b in app.button if b.key and b.key.startswith("lift:")] == ["lift:ex:USV-03"]
@@ -274,6 +274,6 @@ def test_actions_render_and_run_from_the_explorer(app):
 
 def test_blank_reason_shows_the_action_error(app):
     open_in_explorer(app, "Vessel", "USV-05")
-    app.button(key="ex_reject:USV-05:R-0060").click().run()
+    app.button(key="ex_release:USV-05:R-0060").click().run()
     assert [e.value for e in app.error] == ["A reason is required"]
     assert queries.hold_decisions("R-0060") == []
