@@ -12,13 +12,15 @@ EXPECTED = {"subsystem": "Autonomy", "severity": 2, "software_cause": True}
 
 def test_score_exact_match():
     s = evals.score(EXPECTED, dict(EXPECTED))
-    assert s == {"subsystem_ok": True, "severity_ok": True, "software_cause_ok": True, "passed": True}
+    assert s == {"subsystem_ok": True, "severity_ok": True, "severity_exact_ok": True, "software_cause_ok": True,
+                 "passed": True}
 
 
 @pytest.mark.parametrize("severity,ok", [(1, True), (3, True), (4, False)])
 def test_score_severity_tolerance(severity, ok):
     s = evals.score(EXPECTED, {**EXPECTED, "severity": severity})
     assert s["severity_ok"] is ok and s["passed"] is ok
+    assert s["severity_exact_ok"] is False  # within 1 and exact are scored separately
 
 
 def test_score_wrong_subsystem():
@@ -99,3 +101,36 @@ def test_run_evals_records_errors_as_failed_runs(conn, tmp_path):
     assert out["runs_passed"] == 0 and out["reports_passed"] == 0
     rows = conn.execute("SELECT error FROM eval_result WHERE run_id = ?", (out["run_id"],)).fetchall()
     assert len(rows) == 30 and all("failed twice" in r["error"] for r in rows)
+
+
+def test_field_rates_and_confusion(conn, tmp_path):
+    # The echo client answers each label, flipping software cause on the listed (report, call) misses:
+    # R-0010 run 2 becomes a false positive, R-0042 run 1 a false negative.
+    client = LabelEcho(conn, misses={("R-0010", 2), ("R-0042", 1)})
+    lines = []
+    out = evals.run_evals(client=client, conn=conn, csv_path=str(tmp_path / "e.csv"), out=lines.append)
+    results = out["results"]
+    rates = {(f["field"], f["evaluator"]): (f["runs_passed"], f["reports_passed"]) for f in evals.field_rates(results)}
+    assert rates[("Software cause", "exact match")] == (28, 8)
+    assert rates[("Severity", "exact")] == (30, 10) and rates[("Subsystem", "exact match")] == (30, 10)
+    assert rates[("Whole run", "all three pass")] == (28, 8)
+    assert evals.software_cause_confusion(results) == {"tp": 8, "fn": 1, "fp": 1, "tn": 20, "errors": 0}
+    text = "\n".join(lines)
+    assert "Severity (exact)" in text and "expected software                 8                 1" in text
+    # A severity off by one passes within 1 but not exactly.
+    conn.execute("UPDATE eval_result SET got_severity = got_severity - 1 WHERE report_id = 'R-0050'")
+    rows = queries.eval_results(out["run_id"], conn=conn)
+    rates = {(f["field"], f["evaluator"]): f["runs_passed"] for f in evals.field_rates(rows)}
+    assert rates[("Severity", "exact")] == 27 and rates[("Severity", "within 1, the pass criterion")] == 30
+    with open(tmp_path / "e.csv", newline="") as f:
+        data = list(csv.reader(f))
+    assert data[0][-1] == "severity_exact_ok" and all(row[-1] == "1" for row in data[1:-1])
+
+
+def test_labels_follow_the_new_severity_scale():
+    labels = {l["report_id"]: l for l in evals.load_labels()}
+    # Changed in revision 4 to fit the new scale (DECISIONS.md lists why).
+    assert labels["R-0012"]["severity"] == 2 and labels["R-0042"]["severity"] == 3
+    assert {r: l["severity"] for r, l in labels.items()} == {
+        "R-0002": 2, "R-0005": 2, "R-0010": 1, "R-0012": 2, "R-0024": 2, "R-0027": 2, "R-0032": 3,
+        "R-0042": 3, "R-0050": 3, "R-0055": 2}

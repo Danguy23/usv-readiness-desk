@@ -30,19 +30,66 @@ CSV_FIELDS = [
     "got_subsystem", "got_severity", "got_software_cause",
     "subsystem_ok", "severity_ok", "software_cause_ok", "passed", "error",
 ]
+CSV_EXTRA = ["severity_exact_ok"]  # computed; written to the CSV, not stored in eval_result
 
 
 def score(expected: dict, got: dict) -> dict:
+    """One evaluator per field. Severity is scored two ways: within 1 (the pass criterion, decision 6)
+    and exactly (reported beside it, so a severity that is always off by one is visible)."""
     subsystem_ok = got.get("subsystem") == expected["subsystem"]
     software_cause_ok = got.get("software_cause") is expected["software_cause"]
     sev = got.get("severity")
-    severity_ok = isinstance(sev, int) and not isinstance(sev, bool) and abs(sev - expected["severity"]) <= 1
+    is_int = isinstance(sev, int) and not isinstance(sev, bool)
+    severity_ok = is_int and abs(sev - expected["severity"]) <= 1
     return {
         "subsystem_ok": subsystem_ok,
         "severity_ok": severity_ok,
+        "severity_exact_ok": is_int and sev == expected["severity"],
         "software_cause_ok": software_cause_ok,
         "passed": subsystem_ok and severity_ok and software_cause_ok,
     }
+
+
+FIELD_CHECKS = [  # (label, evaluator, result column or function of a result row)
+    ("Subsystem", "exact match", "subsystem_ok"),
+    ("Severity", "exact", "severity_exact_ok"),
+    ("Severity", "within 1, the pass criterion", "severity_ok"),
+    ("Software cause", "exact match", "software_cause_ok"),
+    ("Whole run", "all three pass", "passed"),
+]
+
+
+def severity_exact(r) -> int:
+    """Exact severity match for a stored eval_result row (computed from expected and got, not stored)."""
+    return int(not r["error"] and r["got_severity"] == r["expected_severity"])
+
+
+def field_rates(results: list[dict]) -> list[dict]:
+    """Per-field pass rates: runs passed (of all runs) and reports whose every run passed."""
+    per_report = {}
+    for r in results:
+        per_report.setdefault(r["report_id"], []).append(r)
+    out = []
+    for label, evaluator, col in FIELD_CHECKS:
+        ok = (lambda r: severity_exact(r)) if col == "severity_exact_ok" else (lambda r, col=col: r[col])
+        out.append({"field": label, "evaluator": evaluator,
+                    "runs_passed": sum(ok(r) for r in results), "runs_total": len(results),
+                    "reports_passed": sum(all(ok(r) for r in rs) for rs in per_report.values()),
+                    "reports_total": len(per_report)})
+    return out
+
+
+def software_cause_confusion(results: list[dict]) -> dict:
+    """Counts over runs: expected software / not software vs what the model answered (errors separate)."""
+    m = {"tp": 0, "fn": 0, "fp": 0, "tn": 0, "errors": 0}
+    for r in results:
+        if r["error"]:
+            m["errors"] += 1
+        elif r["expected_software_cause"]:
+            m["tp" if r["got_software_cause"] else "fn"] += 1
+        else:
+            m["fp" if r["got_software_cause"] else "tn"] += 1
+    return m
 
 
 def load_labels(path=LABELS_PATH) -> list[dict]:
@@ -94,7 +141,7 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
                 else:
                     row.update({"got_subsystem": got["subsystem"], "got_severity": got["severity"],
                                 "got_software_cause": int(got["software_cause"])})
-                    row.update({k: int(v) for k, v in score(label, got).items()})
+                    row.update({k: int(v) for k, v in score(label, got).items() if k != "severity_exact_ok"})
                 results.append(row)
                 if progress:
                     progress(f"{rid} run {n}: {'pass' if row['passed'] else 'FAIL'}")
@@ -135,16 +182,16 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
 
     summary["run_id"] = run_id
     _write_csv(csv_path, results, summary)
-    _print_report(out, labels, per_report, summary)
+    _print_report(out, labels, per_report, summary, results)
     return {**summary, "results": results}
 
 
 def _write_csv(path, results, summary):
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(CSV_FIELDS)
+        w.writerow(CSV_FIELDS + CSV_EXTRA)
         for r in results:
-            w.writerow([r[k] for k in CSV_FIELDS])
+            w.writerow([r[k] for k in CSV_FIELDS] + [severity_exact(r)])
         w.writerow([
             "SUMMARY", f"run_id={summary['run_id']}", f"model={summary['model']}",
             f"run_level={summary['runs_passed']}/{summary['runs_total']}",
@@ -160,7 +207,7 @@ def _failed_checks(r):
     return [k for k in CHECKS if not r[f"{k}_ok"]]
 
 
-def _print_report(out, labels, per_report, s):
+def _print_report(out, labels, per_report, s, results):
     notes = {l["report_id"]: l["note"] for l in labels}
     out(f"Eval run {s['run_id']} · model {s['model']} · {s['runs_per_report']} runs per report")
     out("")
@@ -185,6 +232,18 @@ def _print_report(out, labels, per_report, s):
     out(f"Run-level pass rate:    {s['runs_passed']}/{s['runs_total']} ({s['run_pass_rate']:.1%})")
     out(f"Report-level pass rate: {s['reports_passed']}/{s['reports_total']} ({s['report_pass_rate']:.1%})"
         " (a report passes only if all its runs pass)")
+    out("")
+    out("Per field                               runs     reports (all runs pass)")
+    for f in field_rates(results):
+        out(f"  {f['field'] + ' (' + f['evaluator'] + ')':<38}{f['runs_passed']:>2}/{f['runs_total']:<6}"
+            f"{f['reports_passed']:>2}/{f['reports_total']}")
+    m = software_cause_confusion(results)
+    out("")
+    out("Software cause over runs     model: software   model: not software")
+    out(f"  expected software          {m['tp']:>8}          {m['fn']:>8}")
+    out(f"  expected not software      {m['fp']:>8}          {m['tn']:>8}")
+    if m["errors"]:
+        out(f"  errors: {m['errors']}")
 
 
 # ---------------------------------------------------------------- Function 3: find related reports
@@ -315,7 +374,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not api_key():
         sys.exit("ANTHROPIC_API_KEY is not set (environment or .env). Evals need the model.")
-    if not os.path.exists(DB_PATH):
+    if not pipeline.schema_current(DB_PATH):  # missing or built by an older version (eval rows are kept)
         pipeline.build_db()
     progress = lambda msg: print(f"  ... {msg}", file=sys.stderr, flush=True)
     if args.only in (None, "assess"):

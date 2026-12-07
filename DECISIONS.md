@@ -150,3 +150,15 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - README mapping table rewritten with the review's terminology: action types with parameters, submission criteria vs rules, Logic functions called from an action and staged as proposals, evaluation suite with evaluators and iterations, Drop duplicates, data expectations, Object View vs Object Explorer, action log vs the hand-made decision objects. A separate terminology table follows it.
 - Data & model's diagram adds the same-symptom link type and draws every link as two-sided.
 - Not done from review issue 3: a filterable queue table (Object Table) and Automate-style triggering; both are outside Batch A.
+
+### A5: evals
+- Function 1's severity line in `aip_prompts.md` is now: 1 cosmetic, no mission impact; 2 degraded, can sail with limits; 3 cannot sail until fixed, including loss of propulsion or navigation control at sea (dead in water, uncommanded loiter); 4 immediate safety risk (collision, fire, flooding, loss of the vessel). The app's severity picker uses the same scale, shortened.
+- Label changes in `labels_draft.csv` (severity only; each conflicted with the new scale):
+  - **R-0012** (radar blanking a starboard sector, fixed by cleaning the dome): 1 -> 2. A radar intermittently blind in a sector is a sensing loss while it lasts, not "cosmetic, no mission impact"; "degraded, can sail with limits" fits.
+  - **R-0042** (USV-07 "brief nav hold during comms handoff ... maybe 40 sec, recovered on its own"): 2 -> 3. A 40-second nav hold at sea is an uncommanded loiter, which the new scale puts under 3. This is a judgment call: it recovered on its own.
+  - Kept: R-0055 at 2 (one-second nav pauses are not a loiter or loss of control); R-0010 at 1 (a few seconds of GNSS jump near the pier, no action); R-0032 and R-0050 at 3; the rest at 2. Subsystem and software-cause labels are unchanged. The R-0032 note changed in A4 ("Expected miss"), not its label.
+- Scoring: `evals.score` returns `severity_exact_ok` beside `severity_ok` (within 1). A run still passes with severity within 1, as decision 6 and section 3 define it, so the headline rates stay comparable with run 1; exact severity is shown beside them. `severity_exact_ok` is computed from expected and got (in `evals.severity_exact`), written to `evals_results.csv`, and not stored in `eval_result`, so the kept eval tables keep their shape.
+- Per-field pass rates (runs of 30 and reports with all runs passing, of 10) for subsystem, severity exact, severity within 1, software cause and the whole run; a software-cause confusion table over runs (errors counted apart). Both are printed by `evals.py` and shown on the Evals page.
+- The Evals page explains R-0055 next to R-0032. Its text states the latest run's result for R-0055 and the latest Function 3 eval's result for it, read from the db rather than written in.
+- The per-report table gets fixed column widths so Note and Failed checks are no longer cut off, and a "Severity exact" column.
+- `python evals.py` (and the app) rebuild an `ontology.db` with an older schema before running; eval rows are kept.

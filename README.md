@@ -68,16 +68,24 @@ End state: 3 confirmed same-symptom links; 5 hold decisions (USV-11, USV-07, USV
 
 ## Evals
 
-`labels_draft.csv` holds 10 hand-labeled reports. `evals.py` calls the assessment 3 times on each. A run passes when subsystem and software cause match exactly and severity is within 1. It reports two rates:
+`python evals.py` runs two small suites (33 model calls) and stores both, kept across Reset.
+
+**Function 1 (assess fault).** `labels_draft.csv` holds 10 hand-labeled reports; each is assessed 3 times (iterations). One evaluator per field: subsystem and software cause must match exactly; severity is scored both within 1 (the pass criterion) and exactly, so a severity that is always one off shows up. Two pass rates:
 
 - **run-level**: passed runs out of 30;
 - **report-level**: reports whose 3 runs all passed, out of 10.
 
-R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up that found a cracked antenna mount (R-0034) was filed a day later, outside the window the model sees. Ten labels, three of them positive, in a file named "draft": the rates show the method; they are not a measurement.
+The Evals page also shows per-field pass rates and a software-cause confusion table over the 30 runs.
+
+R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up that found a cracked antenna mount (R-0034) was filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it calls it Comms and not software; Function 3 finds it as the same symptom once R-0060 is confirmed.
+
+**Function 3 (find related reports).** R-0060's 15 candidates (reports from hulls on build 4.3.0 in the 14 days before) are labeled from `seeds.txt`: a report generated from a PLANTED story is expected to be proposed. Scored over 3 iterations as precision, recall and the number of iterations that returned exactly the planted reports. The DECOY stories are on hulls running other builds, so they are not in this candidate set.
+
+Ten labels for Function 1 and one case for Function 3: the rates show the method; they are not a measurement.
 
 ## About `seeds.txt`
 
-`seeds.txt` is the answer key for how the fault reports were generated: four PLANTED reports carry the 4.3.0 software fault (R-0042 and R-0050 on USV-07, R-0055 and R-0060 on USV-11), three DECOYs look like software but are not (R-0032 / R-0034 the cracked antenna mount, R-0024 water in an RF connector), and the rest are ROUTINE. The app never loads it. It is used only here and in one pipeline test that checks the planted narratives survive cleaning.
+`seeds.txt` is the answer key for how the fault reports were generated: four PLANTED reports carry the 4.3.0 software fault (R-0042 and R-0050 on USV-07, R-0055 and R-0060 on USV-11), three DECOYs look like software but are not (R-0032 / R-0034 the cracked antenna mount, R-0024 water in an RF connector), and the rest are ROUTINE. The app never loads it. It is used as the label source for the Function 3 eval, and in one pipeline test that checks the planted narratives survive cleaning.
 
 ## Files
 

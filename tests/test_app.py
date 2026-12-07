@@ -79,8 +79,23 @@ def test_no_table_on_any_page_displays_floats(app):
             assert not floats, f"{page}: float columns {floats}"
             assert not table.isna().any().any(), f"{page}: missing values shown as NaN/None"
     # Review queue history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
-    # row counts, ai_log, eval results, Function 3 eval results.
-    assert seen == 10
+    # row counts, ai_log, eval per-field rates, software-cause confusion, eval results, Function 3 results.
+    assert seen == 12
+
+
+def test_evals_page_per_field_confusion_and_r0055(app):
+    tables = render(app, "Evals")
+    fields = next(t for t in tables if "Evaluator" in t.columns)
+    assert list(fields["Field"]) == ["Subsystem", "Severity", "Severity", "Software cause", "Whole run"]
+    assert list(fields["Evaluator"])[1:3] == ["exact", "within 1, the pass criterion"]
+    confusion = next(t for t in tables if "Model: software" in t.columns)
+    assert list(confusion["Expected"]) == ["software", "not software"]
+    assert sum(confusion["Model: software"]) + sum(confusion["Model: not software"]) == 30
+    per_report = next(t for t in tables if "Severity exact" in t.columns)
+    assert len(per_report) == 10
+    infos = [i.value for i in app.info]
+    assert any(v.startswith("Why R-0055 is hard") for v in infos)
+    assert not any("AIP" in v for v in infos + list(per_report["Note"]))
 
 
 

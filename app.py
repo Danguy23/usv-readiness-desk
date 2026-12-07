@@ -16,6 +16,7 @@ except ImportError:  # pragma: no cover
 
 import actions
 import ai
+import evals
 import graph_layout
 import pipeline
 import queries
@@ -31,7 +32,12 @@ PAGE_ICONS = {  # Material Symbols, shipped with Streamlit
     "Data & model": ":material/database:",
     "Evals": ":material/fact_check:",
 }
-SEVERITY_LABELS = {1: "1 cosmetic", 2: "2 degraded but can sail", 3: "3 cannot sail until fixed", 4: "4 safety risk"}
+SEVERITY_LABELS = {  # Function 1's scale (aip_prompts.md), shortened for pickers
+    1: "1 cosmetic, no mission impact",
+    2: "2 degraded, can sail with limits",
+    3: "3 cannot sail until fixed (incl. dead in water, uncommanded loiter)",
+    4: "4 immediate safety risk",
+}
 
 ONTOLOGY_DOT = """
 digraph ontology {
@@ -970,20 +976,46 @@ def page_evals():
     run = queries.latest_eval_run()
     if run is None:
         st.info("No eval run yet. Run `python evals.py` from the terminal.")
+        related_eval_section()
         return
+    st.subheader("Function 1: assess fault")
     st.markdown(f"**Model:** {run['model']} · **Run at:** {fmt_time(run['started_at'])} · "
-                f"**Runs per report:** {run['runs_per_report']}")
+                f"**Iterations per case:** {run['runs_per_report']}")
     c1, c2 = st.columns(2)
     c1.metric("Run-level pass rate", f"{run['runs_passed']}/{run['runs_total']}", f"{run['run_pass_rate']:.0%}",
               delta_color="off", delta_arrow="off", border=True)
     c2.metric("Report-level pass rate", f"{run['reports_passed']}/{run['reports_total']}",
               f"{run['report_pass_rate']:.0%}", delta_color="off", delta_arrow="off", border=True)
-    st.caption("Run-level: each of the 30 calls scored on its own. Report-level: a report passes only if all 3 "
-               "of its runs pass. A run passes when subsystem and software cause match exactly and severity is "
-               "within 1.")
+    st.caption("Run-level: each call scored on its own. Report-level: a report passes only if all of its runs pass. "
+               "A run passes when subsystem and software cause match exactly and severity is within 1. Severity is "
+               "also scored exactly, below.")
 
-    notes = queries.label_notes()
     results = queries.eval_results(run["run_id"])
+    left, right = st.columns([3, 2])
+    with left:
+        section("Per field")
+        st.dataframe(
+            [{"Field": f["field"], "Evaluator": f["evaluator"],
+              "Runs passed": f"{f['runs_passed']}/{f['runs_total']}",
+              "Reports passed (all runs)": f"{f['reports_passed']}/{f['reports_total']}"}
+             for f in evals.field_rates(results)],
+            hide_index=True, row_height=28,
+        )
+    with right:
+        section("Software cause, over runs")
+        m = evals.software_cause_confusion(results)
+        st.dataframe(
+            [{"Expected": "software", "Model: software": m["tp"], "Model: not software": m["fn"]},
+             {"Expected": "not software", "Model: software": m["fp"], "Model: not software": m["tn"]}],
+            hide_index=True, row_height=28,
+        )
+        found = f"{m['tp']}/{m['tp'] + m['fn']}" if m["tp"] + m["fn"] else "n/a"
+        right_calls = f"{m['tp']}/{m['tp'] + m['fp']}" if m["tp"] + m["fp"] else "n/a"
+        st.caption(f"Software-cause runs found: {found}. Software calls that were right: {right_calls}."
+                   + (f" Errors: {m['errors']}." if m["errors"] else ""))
+
+    section("Per report")
+    notes = queries.label_notes()
     rows = []
     for rid in sorted({r["report_id"] for r in results}):
         rs = [r for r in results if r["report_id"] == rid]
@@ -1008,17 +1040,50 @@ def page_evals():
                 if not r[f"{check}_ok"] and not r["error"]:
                     failed.add(check)
         row["Passed"] = f"{sum(r['passed'] for r in rs)}/{len(rs)}"
+        row["Severity exact"] = f"{sum(evals.severity_exact(r) for r in rs)}/{len(rs)}"
         row["Failed checks"] = ", ".join(sorted(failed)) or ""
         row["Note"] = notes.get(rid, "")
         rows.append(row)
-    id_table(rows, "evals")
+    id_table(rows, "evals", column_config={
+        "Report": st.column_config.TextColumn(width=70), "Passed": st.column_config.TextColumn(width=60),
+        "Severity exact": st.column_config.TextColumn(width=95),
+        "Failed checks": st.column_config.TextColumn(width=150), "Note": st.column_config.TextColumn(width="large")})
     st.info(
         "Why R-0032 is an expected miss: the narrative reads like an autonomy glitch, and the follow-up that "
         "found a cracked antenna mount (R-0034) was filed a day later, outside the \"prior 14 days\" the model "
         "sees. The model cannot know it. This is the case for a person confirming every assessment."
     )
+    st.info(r0055_note(results))
     related_eval_section()
     st.caption("Eval results are kept when the demo is Reset.")
+
+
+def r0055_note(results):
+    """R-0055: a planted positive that reads like a comms problem. The text states this run's result."""
+    rs = [r for r in results if r["report_id"] == "R-0055" and not r["error"]]
+    missed = sum(not r["got_software_cause"] for r in rs)
+    comms = sum(r["got_subsystem"] == "Comms" for r in rs)
+    result = (f"In this run the model called it not software in {missed} of {len(rs)} runs"
+              + (f" and Comms in {comms}" if comms else "") + "." if rs else "It has no results in this run.")
+    return (
+        "Why R-0055 is hard: it is one of the four planted 4.3.0 reports (\"link dropped 3 or 4 times on outbound "
+        "leg, each time nav paused a sec\"). Read alone it is a comms problem with a side effect: no freeze, no "
+        "restart, no alarm, and the hull's other reports in the 14 days before (heading drift, a GNSS jump, a "
+        "fogged camera) say nothing about software. The software signal is that navigation paused every time the "
+        "link changed, which is exactly what build 4.3.0 changed; Function 1 is not told the build, so it cannot "
+        f"connect the two. {result} Function 3 looks from the other side: once R-0060 is confirmed, R-0055 is in "
+        f"its candidate list{related_r0055()}. That is the case for linking reports across a build rather than "
+        "judging each one alone."
+    )
+
+
+def related_r0055():
+    run = queries.latest_related_eval_run()
+    rs = [r for r in queries.related_eval_results(run["run_id"]) if r["candidate_id"] == "R-0055"] if run else []
+    if not rs:
+        return ""
+    hits = sum(bool(r["proposed"]) for r in rs)
+    return f", and the latest Function 3 eval proposed it as the same symptom in {hits} of {len(rs)} iterations (below)"
 
 
 def related_eval_section():
