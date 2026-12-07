@@ -1,8 +1,11 @@
 # USV Readiness Desk (notional data)
 
-A small operations app for an unmanned surface vessel (USV) squadron. All data is notional. A watch officer reviews fault reports. The AI proposes an assessment, and a person confirms it. When a fault is confirmed as a software cause, the app computes which other hulls run the same build and what they are scheduled to do tomorrow. The AI then comments on each of those hulls, and a person decides holds and reassigns sorties.
+**What it is.** A small operations app for an unmanned surface vessel (USV) squadron. A watch officer triages fault reports; Claude proposes an assessment, finds earlier reports of the same fault on other hulls running the same software build, and recommends which hulls to hold for tomorrow's missions. A person confirms every step, and the app computes who is exposed and what that does to tomorrow's schedule. **All data is notional:** the hulls, reports, builds and missions are made up.
 
-It is a hand-built stand-in for a Palantir Foundry / AIP workflow, using SQLite, Python and Streamlit. See [the mapping](#foundry--aip-mapping) below and [DESIGN.md](DESIGN.md) for the reasoning.
+**Why open tools.** It mirrors a Palantir Foundry / AIP workflow (ontology, actions, Logic functions, evals), built on SQLite, Python, Streamlit and the Claude API because AIP Developer Tier signups are paused. Each part is named for the Foundry piece it stands for in [the mapping](#foundry--aip-mapping) below; [DESIGN.md](DESIGN.md) has the reasoning.
+
+- **Live demo:** _link to come_ (each visitor gets their own copy of the data; AI buttons replay recorded Claude responses; see [DEPLOY.md](DEPLOY.md))
+- **Video walkthrough:** _link to come_
 
 ## Who decides
 
@@ -24,7 +27,7 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."   # Windows PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks Streamlit secrets first (`.streamlit/secrets.toml`, also git-ignored, or the hosted app's Secrets), then the environment, then `.env`, and passes the key straight to the client. It is never written to the environment, the code or the database. Without a key the app still runs; the AI buttons are disabled.
+or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks Streamlit secrets first (`.streamlit/secrets.toml`, also git-ignored, or the hosted app's Secrets), then the environment, then `.env`, and passes the key straight to the client. It is never written to the environment, the code or the database. Without a key the app runs as the public demo: each browser session gets its own copy of the data and the AI buttons replay recorded responses ([DEPLOY.md](DEPLOY.md)).
 
 The model is `claude-sonnet-5-5` (`config.MODEL`).
 
