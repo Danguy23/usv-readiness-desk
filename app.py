@@ -1095,9 +1095,11 @@ def page_evals():
               for rid in sorted({r["report_id"] for r in results})], "eval_notes",
              column_config={"Report": st.column_config.TextColumn(width=70)})
     st.info(
-        "Why R-0032 is an expected miss: the narrative reads like an autonomy glitch, and the follow-up that "
-        "found a cracked antenna mount (R-0034) was filed a day later, outside the \"prior 14 days\" the model "
-        "sees. The model cannot know it. This is the case for a person confirming every assessment."
+        "Why R-0032 is an expected software-cause miss: its subsystem is Autonomy, because that is where the "
+        "problem showed up (\"nav acting weird\", settled after a reboot), so the model can get subsystem and "
+        "severity right. Its cause was hardware: the follow-up that found a cracked antenna mount (R-0034) was "
+        "filed a day later, outside the \"prior 14 days\" the model sees. The model cannot know that, and calls it "
+        "software. This is the case for a person confirming every assessment."
     )
     st.info(r0055_note(results))
     related_eval_section()

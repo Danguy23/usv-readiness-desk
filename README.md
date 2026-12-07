@@ -77,7 +77,7 @@ End state: 3 confirmed same-symptom links; 5 hold decisions (USV-11, USV-07, USV
 
 The Evals page also shows per-field pass rates and a software-cause confusion table over the 30 runs.
 
-R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up that found a cracked antenna mount (R-0034) was filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it calls it Comms and not software; Function 3 finds it as the same symptom once R-0060 is confirmed.
+R-0032 is an expected software-cause miss. It is labeled Autonomy / 3 / not software: the subsystem is where it showed up (navigation acting weird), but the cause was hardware, a cracked antenna mount found in the follow-up (R-0034), filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it calls it Comms and not software; Function 3 finds it as the same symptom once R-0060 is confirmed.
 
 **Function 3 (find related reports).** R-0060's 16 candidates (reports from hulls on build 4.3.0 in the 14 days before) are labeled from `seeds.txt`: a report generated from a PLANTED story is expected to be proposed. One candidate is a DECOY: R-0061 on USV-05, link drops with navigation unaffected and a loose antenna mount found. Scored over 3 iterations as precision, recall and the number of iterations that returned exactly the planted reports.
 

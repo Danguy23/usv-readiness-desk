@@ -127,6 +127,12 @@ def test_field_rates_and_confusion(conn, tmp_path):
     assert data[0][-1] == "severity_exact_ok" and all(row[-1] == "1" for row in data[1:-1])
 
 
+def test_r0032_label_is_autonomy_with_a_hardware_cause():
+    label = {l["report_id"]: l for l in evals.load_labels()}["R-0032"]
+    assert (label["subsystem"], label["severity"], label["software_cause"]) == ("Autonomy", 3, False)
+    assert label["note"].startswith("Subsystem is where it showed up (navigation acting weird)")
+
+
 def test_labels_follow_the_new_severity_scale():
     labels = {l["report_id"]: l for l in evals.load_labels()}
     # R-0012 changed in revision 4 (DECISIONS.md lists why); R-0042 went to 3 and back to 2 in A.5.

@@ -27,7 +27,7 @@ R-0028,Comms,2,false,AIS stopped transmitting; a power cycle fixed it.,2026-11-2
 R-0029,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-26T23:28
 R-0030,Positioning,1,false,Brief GNSS jump near the pier from multipath; no action.,2026-11-27T21:43
 R-0031,Power,2,false,"Battery range short of plan; consumption or battery health, nothing points to software.",2026-11-28T12:22
-R-0032,Comms,3,false,Link and nav trouble in chop; the follow-up (R-0034) found a cracked antenna mount.,2026-11-29T11:00
+R-0032,Autonomy,3,false,Link and nav trouble in chop; the follow-up (R-0034) found a cracked antenna mount.,2026-11-29T11:00
 R-0033,Propulsion,2,false,Starboard thruster overtemperature; sailed at reduced RPM.,2026-11-28T23:09
 R-0034,Comms,3,false,"Cracked antenna mount, flexing in the chop; replaced.",2026-11-29T13:05
 R-0035,Sensors,2,false,Radar blanked a starboard sector until the dome was cleaned.,2026-11-29T18:15

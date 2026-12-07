@@ -50,4 +50,4 @@ def test_no_claude_call_is_labeled_aip_in_the_ui():
     for name in ("app.py", "labels_draft.csv"):
         text = open(os.path.join(ROOT, name), encoding="utf-8").read()
         assert "AIP" not in text, name
-    assert queries.label_notes()["R-0032"].endswith("Expected miss")
+    assert queries.label_notes()["R-0032"].endswith("Expected software-cause miss.")

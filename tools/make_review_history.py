@@ -41,7 +41,7 @@ STORIES = {
     "lost SATCOM ~20 min": ("Comms", 2, "SATCOM loss traced to water in the RF connector; nav unaffected."),
     "bilge pump running longer": ("Hull/Mechanical", 2, "Shaft seal seep; can sail, monitor the bilge."),
     "AIS not transmitting": ("Comms", 2, "AIS stopped transmitting; a power cycle fixed it."),
-    "04 nav acting weird": ("Comms", 3, "Link and nav trouble in chop; the follow-up (R-0034) found a cracked antenna mount."),
+    "04 nav acting weird": ("Autonomy", 3, "Link and nav trouble in chop; the follow-up (R-0034) found a cracked antenna mount."),
     "follow up on 04": ("Comms", 3, "Cracked antenna mount, flexing in the chop; replaced."),
     "link dropped in and out over and over": ("Comms", 2, "Repeated link drops with nav unaffected; loose antenna mount retorqued."),
 }
