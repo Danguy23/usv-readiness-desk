@@ -47,7 +47,7 @@ python evals.py           # 33 model calls: Function 1 pass rates, Function 3 pr
 | Review queue | Unreviewed and Proposed reports, newest first. Shows the raw report and exactly what the model is given (comms dropouts and the hull's previous 14 days of reports). **Assess with AI** stores a proposal; **Confirm** records the person's assessment. |
 | Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), every report from hulls on that build in the 14 days before (**Find related reports with AI** proposes which describe the same symptom, quoting the words; a person confirms or rejects each link), and the computed list of other hulls on that build with tomorrow's sortie, each hull's own reports and its confirmed same-symptom reports. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull, **Lift hold** under an active hold, **Clear build** on the build panel. A "Decided by" field records who decided. |
 | Sortie board | Ready/Held counts, the fleet (implicated builds marked), tomorrow's sorties by priority (1 = highest), and a **Reassign** control for each uncovered sortie listing only eligible hulls, with reasons when none qualify. |
-| Explorer | Pick an object type (Vessel, Software Build, Fault Report, Sortie, Hold Decision) and an object. Shows its properties, its linked objects as buttons (Vessel <-> Build, Report -> Vessel and implicated Build, Sortie <-> Vessel, Hold Decision -> Vessel and Report), only the actions valid for it right now (the same `actions.py` functions and rules), and a clickable neighborhood graph (one hop; build -> hulls -> sorties for a build). Hull, report, build and sortie ids on the other pages (link buttons and table cells) open the object here. |
+| Object view | One object's page (what Foundry calls an Object View, not Object Explorer, which searches object sets). Pick an object type (Vessel, Software Build, Fault Report, Sortie, Hold Decision) and an object. Shows its properties with readable labels (the raw AI proposal JSON in an expander), its linked objects as buttons from both sides of every link type (a vessel lists its build, sorties, fault reports and hold decisions; a build its hulls and the reports implicating it; a report its hull, build, hold decisions and confirmed same-symptom reports), only the actions valid for it right now (the same `actions.py` functions and submission criteria), and a clickable Search Around-style graph (one hop; for a build, also its hulls' sorties). Hull, report, build and sortie ids on the other pages (link buttons and table cells) open the object here. |
 | Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |
 | Evals | The latest `python evals.py` run: Function 1's run-level and report-level pass rates and per-report results; Function 3's precision and recall on R-0060's candidate set. |
 
@@ -85,12 +85,12 @@ R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up 
 |---|---|
 | `config.py` | Constants (model, db path, `TOMORROW = 2026-12-13`, 14-day window, 15-minute dedup), `connect()`, `api_key()` |
 | `pipeline.py` | CSVs -> cleaned object tables; hull normalization and dedup; cleaning stats |
-| `queries.py` | Read-only queries: review queue, prior reports, exposed hulls, eligibility, fleet counts |
-| `actions.py` | The four writes: confirm assessment, apply hold, reject hold, reassign sortie |
-| `ai.py` | The two model functions; prompts loaded verbatim from `aip_prompts.md` |
+| `queries.py` | Read-only queries: review queue, prior reports, exposed hulls, build reports, links (both sides), eligibility, fleet counts |
+| `actions.py` | Every write (action types): stage AI proposal, confirm assessment, confirm/reject same-symptom link, apply/reject/lift hold, clear build, reassign sortie |
+| `ai.py` | The three Claude calls; prompts loaded verbatim from `aip_prompts.md`; writes no object table |
 | `app.py` | Streamlit UI |
-| `graph_layout.py` | Fixed radial layout for the Explorer's neighborhood graph |
-| `evals.py` | Labeled evals |
+| `graph_layout.py` | Fixed radial layout for the Object view's Search Around graph |
+| `evals.py` | Labeled evals: Function 1 on `labels_draft.csv`, Function 3 on R-0060's candidates against `seeds.txt` |
 | `tests/` | pytest suite; each test builds a fresh db from the real CSVs |
 | `.streamlit/config.toml` | Dark theme (neutral grays, one muted blue accent, compact type) |
 | `DECISIONS.md` | Every decision and routine choice made during the build |
@@ -98,12 +98,29 @@ R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up 
 
 ## Foundry / AIP mapping
 
+This is the same workflow on open tools (SQLite, Python, Streamlit, the Claude API). Each part is named for the Foundry piece it stands for; none of it is Foundry.
+
 | This demo | Stands in for | What carries over | What does not |
 |---|---|---|---|
-| `pipeline.py` + the 4 CSVs | Pipeline Builder | Raw inputs -> cleaned, typed outputs; normalization and dedup as explicit steps; cleaning stats as checks | No lineage graph, scheduling, or incremental builds |
-| `ontology.db` (5 object tables, 6 foreign keys) | Ontology | Object types (Vessel, Software Build, Fault Report, Sortie, Hold Decision), properties, link types | No permissions, no object history, single user |
-| `actions.py` | Actions | Named, validated writes with rules checked before the edit; the only way state changes | No approval flows or per-user audit beyond `hold_decision` |
-| `queries.py` | Object queries / functions on objects | Exposed hulls as a deterministic traversal: Fault Report -> Software Build -> Vessels -> Sorties; each hull's own recent reports as a linked-object lookup | |
-| `ai.py` + `aip_prompts.md` | AIP Logic | LLM functions with typed inputs and outputs, grounded in ontology objects, output validated before use | Prompts live in a markdown file instead of a Logic board |
-| `app.py` | Workshop | Operational app: queue, object views, buttons bound to actions and logic functions | Hand-built layout instead of widgets |
-| `evals.py` + `labels_draft.csv` | AIP Evals | Labeled test cases, repeated runs, pass criteria per field, run-level and case-level pass rates | 10 cases, one evaluator, no run-over-run comparison UI |
+| `pipeline.py` + the 4 CSVs | Pipeline Builder | Raw inputs -> cleaned, typed outputs (object types and link types). Hull spellings normalized; duplicates removed as a "Drop duplicates" step; an unknown hull fails the build, like a data expectation; cleaning stats as health checks | No lineage graph, scheduling, or incremental builds |
+| `ontology.db`: 5 object tables, 7 link types (6 foreign keys and the `same_symptom_link` table) | Ontology: object types, properties, link types | Object types (Vessel, Software Build, Fault Report, Sortie, Hold Decision), properties, link types walkable from both sides in the Object view | No permissions or markings, no object history, single user |
+| `actions.py` | Action types | Each function is an action type with parameters. Its checks are the **submission criteria** (checked before anything is written, with a readable failure); its writes are the **rules** (the edits). Actions are the only way object state changes, including staging an AI assessment (`stage_ai_proposal`) | No action log: `hold_decision` and `same_symptom_link` are hand-made decision objects, where Foundry would record decisions through the action log ("writeback"). No per-user permissions; `decided_by` is free text |
+| `queries.py` | Functions on objects; Search Around | Exposed hulls and build reports are deterministic traversals: Fault Report -> Software Build -> Vessels -> Sorties / Fault Reports. The Object view's graph is a one-hop Search Around | |
+| `ai.py` + `aip_prompts.md` | AIP Logic functions, run from an action and staged as proposals | Each Claude call stands in for a Logic function: inputs taken from objects, output validated and filtered against a computed list, the result staged as a proposal ("Proposed by AI, not confirmed") that a person accepts or rejects through an action | These are direct Claude API calls, not Logic blocks, and they run from a button, not from Automate on each new report |
+| `app.py` | A Workshop app | Review queue, Exposure view and Sortie board as Workshop-style pages with buttons bound to actions; the Object view page is one object's Object View with its links, valid actions and a Search Around graph (Vertex-style) | Hand-built layout. Not Object Explorer (search and analysis over object sets). The queue is a picker, not a filterable Object Table |
+| `evals.py` | An AIP Evals evaluation suite | Test cases; one evaluator per field (exact match for subsystem and software cause, numeric with an allowed deviation of 1 for severity, also scored exactly); 3 iterations per case; a case fails if any iteration fails. Function 3 has its own small suite (precision and recall over 3 iterations) | 10 + 15 cases, one target model, no run-over-run comparison UI. The cases show a method; they are not a measurement |
+
+### Terminology
+
+| What this demo says | Foundry term |
+|---|---|
+| Object view (page) | Object View; the graph is a Search Around, as in Vertex |
+| Checks an action makes before writing | Submission criteria (Foundry's "rules" are the edits) |
+| An action with its inputs | Action type with parameters |
+| Hold decision and same-symptom link records | Hand-made decision objects; Foundry's standard is the action log ("writeback") |
+| "Proposed by AI, not confirmed" | A proposal, staged for human review, then accepted or rejected |
+| Function 1, 2, 3 (Claude calls) | Logic functions, called from an action |
+| Labeled cases, per-field checks, 3 runs | Evaluation suite: test cases, evaluators, iterations |
+| Cleaning stats; unknown hull fails the build | Data expectations; health checks |
+| Duplicate removal | Drop duplicates transform |
+| Reassign with eligibility reasons | A scheduling save handler with validation rules |

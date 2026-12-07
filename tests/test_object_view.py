@@ -1,4 +1,4 @@
-"""Explorer: links, neighborhood, action availability (pure), and navigation in the rendered app."""
+"""Object view: links (both sides), Search Around neighborhood, action availability, and navigation in the app."""
 import os
 import shutil
 
@@ -26,15 +26,41 @@ def test_links_for_each_object_type(conn):
         ("about hull", "Vessel", "USV-11"), ("implicates build", "Software Build", "4.3.0")]
     assert links(conn, "Vessel", "USV-11") == [
         ("runs build", "Software Build", "4.3.0"),
-        ("assigned to sortie", "Sortie", "S-003"), ("assigned to sortie", "Sortie", "S-004")]
+        ("assigned to sortie", "Sortie", "S-003"), ("assigned to sortie", "Sortie", "S-004")] + [
+        ("has fault report", "Fault Report", r) for r in ["R-0060", "R-0055", "R-0054", "R-0037", "R-0036",
+                                                          "R-0021", "R-0002"]]
     assert links(conn, "Software Build", "4.3.0") == [
-        ("run by hull", "Vessel", h) for h in ["USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"]]
-    assert links(conn, "Vessel", "USV-03") == [
+        ("run by hull", "Vessel", h) for h in ["USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"]] + [
+        ("implicated by report", "Fault Report", "R-0060")]
+    assert links(conn, "Vessel", "USV-03")[:2] == [
         ("runs build", "Software Build", "4.3.0"), ("assigned to sortie", "Sortie", "S-005")]
     assert links(conn, "Sortie", "S-005") == [("assigned hull", "Vessel", "USV-03")]
     d = actions.apply_hold("USV-03", "R-0060", "test", "Manual", conn=conn)
-    assert links(conn, "Hold Decision", d["decision_id"]) == [
+    did = str(d["decision_id"])
+    assert links(conn, "Hold Decision", did) == [
         ("about hull", "Vessel", "USV-03"), ("triggered by report", "Fault Report", "R-0060")]
+
+
+def test_reverse_links_close_every_link_type(conn):
+    """Each link type can be walked from both sides (review issue 3: USV-09 Held with no link to why)."""
+    confirm_r0060(conn)
+    d = actions.apply_hold("USV-09", "R-0060", "SS5", "Manual", conn=conn)
+    did = str(d["decision_id"])
+    actions.confirm_related_link("R-0060", "R-0050", conn=conn)
+    assert ("has hold decision", "Hold Decision", did) in links(conn, "Vessel", "USV-09")
+    assert ("has fault report", "Fault Report", "R-0050") in links(conn, "Vessel", "USV-07")
+    assert ("has hold decision", "Hold Decision", did) in links(conn, "Fault Report", "R-0060")
+    assert ("same symptom as", "Fault Report", "R-0050") in links(conn, "Fault Report", "R-0060")
+    assert ("same symptom as", "Fault Report", "R-0060") in links(conn, "Fault Report", "R-0050")
+    # Every forward link appears as a reverse link on the other side.
+    for object_type in queries.OBJECT_TYPES:
+        for obj in queries.list_objects(object_type, conn=conn):
+            for l in queries.object_links(object_type, obj["id"], conn=conn):
+                back = [(x["type"], x["id"]) for x in queries.object_links(l["type"], l["id"], conn=conn)]
+                assert (object_type, obj["id"]) in back, (object_type, obj["id"], l)
+    # A rejected link is not a link.
+    actions.reject_related_link("R-0060", "R-0047", "Battery range, not the fault", conn=conn)
+    assert ("same symptom as", "Fault Report", "R-0047") not in links(conn, "Fault Report", "R-0060")
 
 
 def test_links_unknown_object_raises(conn):
@@ -45,10 +71,14 @@ def test_links_unknown_object_raises(conn):
 def test_neighborhood_one_hop_for_a_vessel(conn):
     nb = queries.neighborhood("Vessel", "USV-07", conn=conn)
     assert {(n["type"], n["object_id"], n["hop"]) for n in nb["nodes"]} == {
-        ("Vessel", "USV-07", 0), ("Software Build", "4.3.0", 1), ("Sortie", "S-001", 1), ("Sortie", "S-002", 1)}
-    # Edges follow the schema: Vessel -> Build, Sortie -> Vessel.
-    assert {(e["source"], e["target"]) for e in nb["edges"]} == {
-        ("Vessel|USV-07", "Software Build|4.3.0"), ("Sortie|S-001", "Vessel|USV-07"), ("Sortie|S-002", "Vessel|USV-07")}
+        ("Vessel", "USV-07", 0), ("Software Build", "4.3.0", 1), ("Sortie", "S-001", 1), ("Sortie", "S-002", 1),
+        ("Fault Report", "R-0042", 1), ("Fault Report", "R-0047", 1), ("Fault Report", "R-0050", 1)}
+    # Edges follow the schema: Vessel -> Build, Sortie -> Vessel, Fault Report -> Vessel.
+    assert {(e["source"], e["target"], e["label"]) for e in nb["edges"]} == {
+        ("Vessel|USV-07", "Software Build|4.3.0", "runs build"),
+        ("Sortie|S-001", "Vessel|USV-07", "assigned hull"), ("Sortie|S-002", "Vessel|USV-07", "assigned hull"),
+        ("Fault Report|R-0042", "Vessel|USV-07", "about hull"), ("Fault Report|R-0047", "Vessel|USV-07", "about hull"),
+        ("Fault Report|R-0050", "Vessel|USV-07", "about hull")}
 
 
 def test_neighborhood_build_adds_second_hop_to_sorties(conn):
@@ -65,8 +95,11 @@ def test_neighborhood_build_adds_second_hop_to_sorties(conn):
 
 def test_neighborhood_report_is_one_hop_only(conn):
     confirm_r0060(conn)
+    actions.confirm_related_link("R-0060", "R-0042", conn=conn)
     nb = queries.neighborhood("Fault Report", "R-0060", conn=conn)
-    assert {n["object_id"] for n in nb["nodes"]} == {"R-0060", "USV-11", "4.3.0"}
+    assert {n["object_id"] for n in nb["nodes"]} == {"R-0060", "USV-11", "4.3.0", "R-0042"}
+    assert ("Fault Report|R-0060", "Fault Report|R-0042", "same symptom") in {
+        (e["source"], e["target"], e["label"]) for e in nb["edges"]}
 
 
 def test_parse_node_id():
@@ -153,14 +186,14 @@ def test_availability_matches_what_the_actions_allow(db_path, tmp_path):
                 allowed = False
             c.close()
             if kind == "reject_hold" and allowed and not offered:
-                # reject_hold itself does not check the build; the Explorer only offers it
+                # reject_hold itself does not check the build; the Object view only offers it
                 # for hulls on the implicated build.
                 assert builds[hull] != "4.3.0"
                 continue
             assert offered == allowed, (hull, kind)
 
 
-# ---------------------------------------------------------------- the rendered Explorer
+# ---------------------------------------------------------------- the rendered Object view
 
 @pytest.fixture
 def app(conn, db_path, monkeypatch):
@@ -172,7 +205,7 @@ def app(conn, db_path, monkeypatch):
 
 
 def open_in_explorer(at, object_type, object_id):
-    at.sidebar.button(key="nav:Explorer").click().run()
+    at.sidebar.button(key="nav:Object view").click().run()
     at.selectbox(key="ex_type").set_value(object_type).run()
     at.selectbox(key="ex_id").set_value(object_id).run()
     assert not at.exception
@@ -201,7 +234,7 @@ def test_link_navigation_walk(app):
 def test_deep_links_from_other_pages(app):
     app.sidebar.button(key="nav:Exposure view").click().run()
     app.button(key="open:exp_USV-07:Vessel|USV-07").click().run()
-    assert app.session_state["page"] == "Explorer"
+    assert app.session_state["page"] == "Object view"
     assert heading(app) == "Vessel · USV-07"
 
     app.sidebar.button(key="nav:Exposure view").click().run()

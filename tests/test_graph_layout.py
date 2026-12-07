@@ -1,4 +1,4 @@
-"""The Explorer graph's fixed layout: every node placed, nodes apart, edge labels never collide."""
+"""The Object view graph's fixed layout: every node placed, nodes apart, edge labels never collide."""
 import itertools
 
 import actions
@@ -56,13 +56,23 @@ def test_edge_labels_never_overlap(conn):
     assert checked > 80
 
 
-def test_usv01_labels_sit_on_opposite_sides(conn):
+def test_usv01_labels_sit_apart(conn):
     # The reported overlap: "runs build" and "assigned hull" around USV-01.
     nb = queries.neighborhood("Vessel", "USV-01", conn=conn)
-    points = graph_layout.edge_label_points(nb, graph_layout.radial_layout(nb))
-    assert sorted(label for label, _, _ in points) == ["assigned hull", "runs build"]
-    (_, x1, y1), (_, x2, y2) = points
-    assert abs(x1 - x2) >= 140
+    points = {label: (x, y) for label, x, y in graph_layout.edge_label_points(nb, graph_layout.radial_layout(nb))}
+    assert {"assigned hull", "runs build"} <= set(points)
+    assert not boxes_overlap(label_box("runs build", *points["runs build"]),
+                             label_box("assigned hull", *points["assigned hull"]))
+
+
+def test_ring_grows_only_when_labels_would_collide(conn):
+    demo_state(conn)
+    nb = queries.neighborhood("Fault Report", "R-0060", conn=conn)  # 5 links: hull, build, 3 decisions
+    pos = graph_layout.radial_layout(nb)
+    r = max((x * x + y * y) ** 0.5 for x, y in pos.values())
+    assert r > graph_layout.MIN_RING and not graph_layout.labels_collide(nb, pos)
+    small = queries.neighborhood("Sortie", "S-005", conn=conn)
+    assert max((x * x + y * y) ** 0.5 for x, y in graph_layout.radial_layout(small).values()) == graph_layout.MIN_RING
 
 
 def test_build_layout_fans_sorties_beyond_their_hull(conn):

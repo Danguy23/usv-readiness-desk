@@ -17,7 +17,7 @@ from test_evals import LabelEcho
 from test_queries import confirm_r0060
 from test_related import GOOD3
 
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Sortie board", "Object view", "Data & model", "Evals"]
 
 
 @pytest.fixture

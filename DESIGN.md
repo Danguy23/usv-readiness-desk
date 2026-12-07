@@ -12,7 +12,7 @@ Why the USV Readiness Desk is built the way it is. Each decision lists what was 
 
 ### 2. Every AI output is a proposal; a person commits it through an action
 
-`ai.assess_fault` writes the four fields, keeps the original in `proposal_json`, and sets the report to `Proposed`. It never sets `Confirmed` or `implicated_build`. Only `actions.confirm_assessment` does that, with the person's (possibly edited) fields. Likewise no hold is ever applied automatically: `actions.apply_hold` and `actions.reject_hold` run only from a button, and each decision records whether it was the AI's unedited Hold (`source = AI`) or the person's own (`Manual`).
+`ai.assess_fault` stages the model's four fields through the action `actions.stage_ai_proposal`, which keeps the original in `proposal_json` and sets the report to `Proposed`; `ai.py` itself writes no object table (a test checks its source). Nothing sets `Confirmed` or `implicated_build` except `actions.confirm_assessment`, with the person's (possibly edited) fields. Function 3's proposed links are saved as proposals and become links only through `confirm_related_link`. No hold is ever applied automatically: `actions.apply_hold` and `actions.reject_hold` run only from a button, and each decision records whether it was the AI's unedited Hold (`source = AI`) or the person's own (`Manual`), and who decided (`decided_by`). In Foundry terms each Claude call is a Logic function run from an action whose edits are staged as a proposal.
 
 **Rejected: auto-apply confident AI assessments, or auto-hold every hull the AI marks Hold.** The evals show why: R-0032 reads like the 4.3.0 software fault but was a cracked antenna mount, found in a report filed a day later. A model given the prior 14 days cannot know that. A human confirmation step is where that knowledge enters.
 
@@ -31,7 +31,8 @@ Why the USV Readiness Desk is built the way it is. Each decision lists what was 
 | Pass rate | Both run-level (of 30) and report-level (of 10, all 3 runs must pass). | Run-level only. It hides inconsistency: a report that passes 2 of 3 runs looks almost fine at run level, but a person cannot rely on it. |
 | "Tomorrow" | The constant `2026-12-13`. Demo logic never reads the clock. | The system date. The data is a fixed scenario; a moving "tomorrow" would empty the sortie board. |
 | Storage and dependencies | SQLite through stdlib `sqlite3` with `PRAGMA foreign_keys = ON`; stdlib `csv`; no pandas or ORM in our code. | An ORM or dataframes. More machinery than five small tables need, and it hides the schema the Ontology mapping is meant to show. |
-| Where rules live | All business rules in `actions.py` and `queries.py`; `app.py` only calls them and shows their errors. | Validation in the UI. It would let the UI and the rules drift, and tests would need the UI to check them. |
+| Where rules live | All business rules in `actions.py` (each action's submission criteria) and `queries.py`; `app.py` only calls them and shows their errors. The Object view offers an action only when the same check passes. | Validation in the UI. It would let the UI and the rules drift, and tests would need the UI to check them. |
+| Links in the Object view (revision 4) | Every link type is shown from both sides: a vessel lists its fault reports and hold decisions, a build the reports implicating it, a report its hold decisions and confirmed same-symptom reports. | One-way links (revision 3). In an ontology a link type has two sides; a Held vessel with no link to the decision that held it hides the reason. |
 
 ## Known limits
 

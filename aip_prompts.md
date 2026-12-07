@@ -1,4 +1,4 @@
-# AIP Logic prompt drafts
+# Prompt drafts for the Claude calls
 
 ## Subsystems (where the problem showed up)
 Propulsion, Power, Comms, Positioning (GPS, compass), Autonomy (navigation decisions and mode changes), Sensors, Hull/Mechanical, Payload

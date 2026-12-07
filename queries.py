@@ -421,11 +421,20 @@ def get_object(object_type, object_id, conn=None) -> dict | None:
         return dict(row) if row else None
 
 
-def object_links(object_type, object_id, conn=None) -> list[dict]:
-    """Directly linked objects as {relation, type, id}.
+def _link(relation, object_type, object_id, edge, outward):
+    """A linked object; `edge` is the link type's name, `outward` whether it points away from the
+    selected object in the schema (e.g. Fault Report -> Vessel is "about hull")."""
+    return {"relation": relation, "type": object_type, "id": str(object_id), "edge": edge, "outward": outward}
 
-    Vessel <-> Software Build, Fault Report -> Vessel, Fault Report -> implicated Software Build,
-    Sortie <-> Vessel, Hold Decision -> Vessel and Fault Report.
+
+def object_links(object_type, object_id, conn=None) -> list[dict]:
+    """Directly linked objects as {relation, type, id, edge, outward}. Every link type is shown from
+    both sides (as in an ontology, where a link type has two sides):
+
+    Vessel <-> Software Build ("runs build"), Fault Report <-> Vessel ("about hull"),
+    Fault Report <-> Software Build ("implicates build"), Sortie <-> Vessel ("assigned hull"),
+    Hold Decision <-> Vessel ("about hull"), Hold Decision <-> Fault Report ("triggered by report"),
+    Fault Report <-> Fault Report ("same symptom", confirmed links only).
     """
     with _conn(conn) as c:
         obj = get_object(object_type, object_id, conn=c)
@@ -433,22 +442,42 @@ def object_links(object_type, object_id, conn=None) -> list[dict]:
             raise QueryError(f"{object_type} {object_id} not found")
         links = []
         if object_type == "Vessel":
-            links.append({"relation": "runs build", "type": "Software Build", "id": obj["build_version"]})
-            for s in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ? ORDER BY sortie_date, sortie_id",
-                               (obj["hull_id"],)):
-                links.append({"relation": "assigned to sortie", "type": "Sortie", "id": s[0]})
+            hid = obj["hull_id"]
+            links.append(_link("runs build", "Software Build", obj["build_version"], "runs build", True))
+            for (sid,) in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ?"
+                                    " ORDER BY sortie_date, sortie_id", (hid,)):
+                links.append(_link("assigned to sortie", "Sortie", sid, "assigned hull", False))
+            for (rid,) in c.execute("SELECT report_id FROM fault_report WHERE hull_id = ?"
+                                    " ORDER BY reported_at DESC, report_id DESC", (hid,)):
+                links.append(_link("has fault report", "Fault Report", rid, "about hull", False))
+            for (did,) in c.execute("SELECT decision_id FROM hold_decision WHERE hull_id = ? ORDER BY decision_id",
+                                    (hid,)):
+                links.append(_link("has hold decision", "Hold Decision", did, "about hull", False))
         elif object_type == "Software Build":
-            for v in c.execute("SELECT hull_id FROM vessel WHERE build_version = ? ORDER BY hull_id", (obj["version"],)):
-                links.append({"relation": "run by hull", "type": "Vessel", "id": v[0]})
+            for (hid,) in c.execute("SELECT hull_id FROM vessel WHERE build_version = ? ORDER BY hull_id",
+                                    (obj["version"],)):
+                links.append(_link("run by hull", "Vessel", hid, "runs build", False))
+            for (rid,) in c.execute("SELECT report_id FROM fault_report WHERE implicated_build = ?"
+                                    " ORDER BY reported_at DESC, report_id DESC", (obj["version"],)):
+                links.append(_link("implicated by report", "Fault Report", rid, "implicates build", False))
         elif object_type == "Fault Report":
-            links.append({"relation": "about hull", "type": "Vessel", "id": obj["hull_id"]})
+            rid = obj["report_id"]
+            links.append(_link("about hull", "Vessel", obj["hull_id"], "about hull", True))
             if obj["implicated_build"]:
-                links.append({"relation": "implicates build", "type": "Software Build", "id": obj["implicated_build"]})
+                links.append(_link("implicates build", "Software Build", obj["implicated_build"], "implicates build", True))
+            for (did,) in c.execute("SELECT decision_id FROM hold_decision WHERE report_id = ? ORDER BY decision_id",
+                                    (rid,)):
+                links.append(_link("has hold decision", "Hold Decision", did, "triggered by report", False))
+            for other, outward in c.execute(
+                    "SELECT related_id, 1 FROM same_symptom_link WHERE report_id = ? AND outcome = 'Confirmed'"
+                    " UNION ALL SELECT report_id, 0 FROM same_symptom_link WHERE related_id = ? AND outcome = 'Confirmed'"
+                    " ORDER BY 1", (rid, rid)):
+                links.append(_link("same symptom as", "Fault Report", other, "same symptom", bool(outward)))
         elif object_type == "Sortie":
-            links.append({"relation": "assigned hull", "type": "Vessel", "id": obj["assigned_hull_id"]})
+            links.append(_link("assigned hull", "Vessel", obj["assigned_hull_id"], "assigned hull", True))
         elif object_type == "Hold Decision":
-            links.append({"relation": "about hull", "type": "Vessel", "id": obj["hull_id"]})
-            links.append({"relation": "triggered by report", "type": "Fault Report", "id": obj["report_id"]})
+            links.append(_link("about hull", "Vessel", obj["hull_id"], "about hull", True))
+            links.append(_link("triggered by report", "Fault Report", obj["report_id"], "triggered by report", True))
         return links
 
 
@@ -462,8 +491,9 @@ def parse_node_id(value) -> tuple[str, str] | None:
 
 
 def neighborhood(object_type, object_id, conn=None) -> dict:
-    """The selected object and its directly linked objects (one hop). For a Software Build, one more
-    hop: Build -> Vessels -> their Sorties. Edges follow the link direction of the schema."""
+    """A Search Around from the selected object: it and its directly linked objects (one hop). For a
+    Software Build, one more hop: Build -> Vessels -> their Sorties. Edges follow the link direction
+    of the schema and carry the link type's name."""
     with _conn(conn) as c:
         center = node_id(object_type, object_id)
         nodes = {center: {"id": center, "type": object_type, "object_id": str(object_id), "hop": 0}}
@@ -474,18 +504,12 @@ def neighborhood(object_type, object_id, conn=None) -> dict:
             nodes.setdefault(nid, {"id": nid, "type": t, "object_id": str(oid), "hop": hop})
             return nid
 
-        # Schema direction for each relation: (source is the selected object?)
-        outward = {"runs build", "about hull", "implicates build", "assigned hull", "triggered by report"}
         for link in object_links(object_type, object_id, conn=c):
             nid = add(link["type"], link["id"], 1)
-            if link["relation"] in outward:
-                edges.append({"source": center, "target": nid, "label": link["relation"]})
-            else:  # "run by hull" (Vessel -> Build), "assigned to sortie" (Sortie -> Vessel)
-                label = "runs build" if link["relation"] == "run by hull" else "assigned hull"
-                edges.append({"source": nid, "target": center, "label": label})
+            source, target = (center, nid) if link["outward"] else (nid, center)
+            edges.append({"source": source, "target": target, "label": link["edge"]})
             if object_type == "Software Build" and link["type"] == "Vessel":
-                for s in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ? ORDER BY sortie_date, sortie_id",
-                                   (link["id"],)):
-                    sid = add("Sortie", s[0], 2)
-                    edges.append({"source": sid, "target": nid, "label": "assigned hull"})
+                for (sid,) in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ?"
+                                        " ORDER BY sortie_date, sortie_id", (link["id"],)):
+                    edges.append({"source": add("Sortie", sid, 2), "target": nid, "label": "assigned hull"})
         return {"nodes": list(nodes.values()), "edges": edges}

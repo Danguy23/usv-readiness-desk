@@ -1,5 +1,9 @@
-"""AI functions (AIP Logic stand-in).
+"""The three Claude calls: assess a fault (Function 1), explain exposure (Function 2), find related
+reports (Function 3). In Foundry terms each would be a Logic function called from an action and
+staged as a proposal; here they are direct Claude API calls.
 
+This module never writes object tables: an assessment is staged through actions.stage_ai_proposal,
+and Functions 2 and 3 save their filtered output to support tables only.
 Prompts are loaded verbatim from aip_prompts.md at runtime; this module contains no
 instruction text of its own. User messages carry data only, with plain labels.
 Every model reply is validated; on failure the identical request is sent once more.
@@ -12,6 +16,7 @@ from datetime import datetime
 
 import anthropic
 
+import actions
 import queries
 from config import MODEL, SUBSYSTEMS, api_key, connect
 
@@ -265,7 +270,8 @@ def propose_assessment(report_id: str, client=None, conn=None) -> dict:
 
 
 def assess_fault(report_id: str, client=None, conn=None) -> dict:
-    """Store the model's proposal on the report (status Proposed). Never confirms."""
+    """Ask the model for an assessment and stage it as a proposal through actions.stage_ai_proposal
+    (status Proposed). Never confirms, and never writes object tables itself."""
     with _conn(conn) as c:
         report = queries.get_report(report_id, conn=c)
         if report is None:
@@ -273,15 +279,10 @@ def assess_fault(report_id: str, client=None, conn=None) -> dict:
         if report["review_status"] == "Confirmed":
             raise AIError(f"Report {report_id} is already Confirmed")
         proposal = propose_assessment(report_id, client=client, conn=c)
-        with c:
-            c.execute(
-                "UPDATE fault_report SET subsystem = ?, severity = ?, software_cause = ?, rationale = ?,"
-                " proposal_json = ?, review_status = 'Proposed'"
-                " WHERE report_id = ? AND review_status != 'Confirmed'",
-                (proposal["subsystem"], proposal["severity"], int(proposal["software_cause"]),
-                 proposal["rationale"], json.dumps(proposal), report_id),
-            )
-    return {"report_id": report_id, "review_status": "Proposed", **proposal}
+        try:
+            return actions.stage_ai_proposal(report_id, proposal, conn=c)
+        except actions.ActionError as e:
+            raise AIError(str(e)) from e
 
 
 # ---------------------------------------------------------------- Function 2: explain exposure

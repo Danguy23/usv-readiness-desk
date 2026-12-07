@@ -3,6 +3,7 @@
 Each validates its rules first, writes in one transaction, and raises ActionError
 with a readable message (writing nothing) when a rule fails.
 """
+import json
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -81,6 +82,28 @@ def _decider_problem(decided_by):
     if not (isinstance(decided_by, str) and decided_by.strip()):
         return "Decided by is required"
     return None
+
+
+def stage_ai_proposal(report_id: str, proposal: dict, conn=None) -> dict:
+    """Stage the AI's assessment on a report for human review (status Proposed). The only way an AI
+    assessment reaches an object: ai.py calls this action and never writes object tables itself.
+    The original proposal is kept in proposal_json, so a person's edits before Confirm stay visible."""
+    problems = validate_fields(proposal)
+    if problems:
+        raise ActionError("Cannot stage proposal: " + "; ".join(problems))
+    with _tx(conn) as c:
+        report = queries.get_report(report_id, conn=c)
+        if report is None:
+            raise ActionError(f"Report {report_id} not found")
+        if report["review_status"] == "Confirmed":
+            raise ActionError(f"Report {report_id} is already Confirmed")
+        c.execute(
+            "UPDATE fault_report SET subsystem = ?, severity = ?, software_cause = ?, rationale = ?,"
+            " proposal_json = ?, review_status = 'Proposed' WHERE report_id = ?",
+            (proposal["subsystem"], proposal["severity"], int(proposal["software_cause"]),
+             proposal["rationale"], json.dumps(proposal), report_id),
+        )
+    return {"report_id": report_id, "review_status": "Proposed", **proposal}
 
 
 def _hold_problem(c, hull_id, report_id, reason, accept, decided_by=DEFAULT_DECIDER):

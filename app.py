@@ -4,6 +4,7 @@ Reads through queries.py; writes only by calling actions.py and ai.py.
 Run with `streamlit run app.py`.
 """
 import html
+import json
 import os
 
 import streamlit as st
@@ -21,12 +22,12 @@ import queries
 from config import DB_PATH, DEFAULT_DECIDER, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
 HEADER = "USV Readiness Desk (notional data)"
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Sortie board", "Object view", "Data & model", "Evals"]
 PAGE_ICONS = {  # Material Symbols, shipped with Streamlit
     "Review queue": ":material/rate_review:",
     "Exposure view": ":material/crisis_alert:",
     "Sortie board": ":material/sailing:",
-    "Explorer": ":material/hub:",
+    "Object view": ":material/hub:",
     "Data & model": ":material/database:",
     "Evals": ":material/fact_check:",
 }
@@ -37,12 +38,13 @@ digraph ontology {
   rankdir=LR; bgcolor="transparent";
   node [shape=box, style="rounded,filled", fillcolor="#24272B", color="#5A8DBE", fontcolor="#D5D8DC",
         fontname="Helvetica", fontsize=11];
-  edge [color="#6B7178", fontcolor="#9AA0A6", fontname="Helvetica", fontsize=9];
+  edge [color="#6B7178", fontcolor="#9AA0A6", fontname="Helvetica", fontsize=9, dir=both, arrowtail=none];
   SoftwareBuild [label="Software Build"];
   Vessel; FaultReport [label="Fault Report"]; Sortie; HoldDecision [label="Hold Decision"];
   Vessel -> SoftwareBuild [label="runs build"];
   FaultReport -> Vessel [label="about hull"];
   FaultReport -> SoftwareBuild [label="implicates build"];
+  FaultReport -> FaultReport [label="same symptom (confirmed)"];
   Sortie -> Vessel [label="assigned hull"];
   HoldDecision -> Vessel [label="about hull"];
   HoldDecision -> FaultReport [label="triggered by"];
@@ -211,10 +213,10 @@ def fmt_time(ts):
     return ts.replace("T", " ") if ts else ""
 
 
-# ---------------------------------------------------------------- Explorer navigation
+# ---------------------------------------------------------------- Object view navigation
 # Every way of opening an object (link button, table cell, graph node) queues a "pending open".
 # main() applies it at the start of the next run, before any widget exists, so it can set the
-# page and Explorer pickers safely.
+# page and Object view pickers safely.
 
 COLUMN_TYPES = {  # table column -> object type, for clickable id cells
     "Hull": "Vessel", "Assigned hull": "Vessel", "Build": "Software Build", "Report": "Fault Report",
@@ -233,21 +235,22 @@ def apply_pending_open():
     object_type, object_id = pending
     trail = st.session_state.get("ex_trail", [])
     here = (st.session_state.get(vkey("ex_type")), st.session_state.get(vkey("ex_id")))
-    if st.session_state.get("page") == "Explorer" and all(here):
+    if st.session_state.get("page") == "Object view" and all(here):
         trail = [t for t in trail if t != here] + [here]
     trail = [t for t in trail if t != (object_type, object_id)] + [(object_type, object_id)]
     st.session_state["ex_trail"] = trail[-8:]
-    st.session_state["page"] = "Explorer"
+    st.session_state["page"] = "Object view"
     st.session_state[vkey("ex_type")] = object_type
     st.session_state[vkey("ex_id")] = object_id
     st.session_state["nav"] = st.session_state.get("nav", 0) + 1  # fresh table widgets, no stale selection
 
 
 def link_button(object_type, object_id, ctx, label=None):
-    """A link-style button that opens the object in the Explorer."""
-    st.button(label or str(object_id), key=f"open:{ctx}:{object_type}|{object_id}", type="tertiary",
+    """A link-style button that opens the object in the Object view."""
+    default = f"#{object_id}" if object_type == "Hold Decision" else str(object_id)
+    st.button(label or default, key=f"open:{ctx}:{object_type}|{object_id}", type="tertiary",
               on_click=request_open, args=(object_type, object_id),
-              help=f"Open {object_type} {object_id} in the Explorer")
+              help=f"Open {object_type} {object_id} in the Object view")
 
 
 def link_row(items, ctx, prefix=None):
@@ -267,7 +270,7 @@ def link_row(items, ctx, prefix=None):
 
 
 def id_table(rows, key, **kwargs):
-    """st.dataframe whose id cells (hull, build, report, sortie columns) open the object in the Explorer."""
+    """st.dataframe whose id cells (hull, build, report, sortie columns) open the object in the Object view."""
     tkey = vkey(f"tbl:{key}:{st.session_state.get('nav', 0)}")
 
     def on_select():
@@ -670,7 +673,7 @@ def page_sortie_board():
         "sorties",
         column_config={"Coverage": pill_column("Coverage", ["Covered", "Uncovered"])},
     )
-    st.caption("Click a hull, build or sortie id to open it in the Explorer.")
+    st.caption("Click a hull, build or sortie id to open it in the Object view.")
 
     uncovered = [s for s in sorties if s["coverage_status"] == "Uncovered"]
     if uncovered:
@@ -694,24 +697,57 @@ def page_sortie_board():
                 st.markdown("\n".join(f"- {h['reason']}" for h in hulls))
 
 
-# ---------------------------------------------------------------- page 4: Explorer
+# ---------------------------------------------------------------- page 4: Object view
 
 STATUS_FIELDS = {"status", "coverage_status", "review_status", "outcome"}
 TYPE_COLORS = {"Vessel": "#5A8DBE", "Software Build": "#9A84C6", "Fault Report": "#C9A04E",
                "Sortie": "#58A57A", "Hold Decision": "#C96B6B"}
 
 
-def property_panel(obj):
+PROPERTY_LABELS = {
+    "hull_id": "Hull", "vessel_class": "Class", "detachment": "Detachment", "build_version": "Build",
+    "status": "Status", "comms_dropouts_7d": "Comms dropouts (7d)",
+    "version": "Version", "release_date": "Released", "components_changed": "Changed components",
+    "release_notes": "Release notes", "cleared_reason": "Cleared because", "cleared_by": "Cleared by",
+    "cleared_at": "Cleared",
+    "report_id": "Report", "reported_at": "Reported", "hull_raw": "Hull as filed", "reporter_role": "Reporter",
+    "narrative": "Narrative", "subsystem": "Subsystem", "severity": "Severity", "software_cause": "Software cause",
+    "rationale": "Rationale", "review_status": "Review status", "implicated_build": "Implicated build",
+    "confirmed_at": "Confirmed",
+    "sortie_id": "Sortie", "sortie_date": "Date", "required_class": "Required class",
+    "operating_area": "Operating area", "priority": "Priority (1 = highest)", "sea_state": "Sea state",
+    "assigned_hull_id": "Assigned hull", "coverage_status": "Coverage",
+    "decision_id": "Decision", "outcome": "Outcome", "reason": "Reason", "source": "Source",
+    "decided_by": "Decided by", "decided_at": "Decided", "lifted_at": "Lifted", "lifted_by": "Lifted by",
+    "lift_reason": "Lift reason",
+}
+TIME_FIELDS = {"reported_at", "confirmed_at", "decided_at", "lifted_at", "cleared_at"}
+
+
+def property_panel(object_type, obj):
+    """Properties with readable labels. The raw AI proposal JSON sits in an expander below."""
     pairs = []
     for key, value in obj.items():
+        if key == "proposal_json":
+            continue
+        if key == "status" and object_type == "Software Build" and value is None:
+            value = "Not implicated"
         if value is not None and key in STATUS_FIELDS:
             value = ("html", pill_html(value))
-        elif value is not None and key in ("reported_at", "confirmed_at", "decided_at"):
+        elif value is not None and key in TIME_FIELDS:
             value = fmt_time(value)
         elif value is not None and key == "software_cause":
             value = "yes" if value else "no"
-        pairs.append((key.replace("_", " "), value))
+        elif value is not None and key == "severity":
+            value = SEVERITY_LABELS.get(value, value)
+        elif key == "source" and object_type == "Hold Decision":
+            value = "AI recommendation, accepted unedited" if value == "AI" else "Manual"
+        pairs.append((PROPERTY_LABELS.get(key, key.replace("_", " ").capitalize()), value))
     properties(pairs)
+    if obj.get("proposal_json"):
+        with st.expander("AI proposal as returned (raw JSON)"):
+            st.caption("Kept beside the confirmed fields, so a person's edits before Confirm stay visible.")
+            st.code(json.dumps(json.loads(obj["proposal_json"]), indent=2), language="json")
 
 
 def node_label(n):
@@ -770,15 +806,15 @@ def neighborhood_graph(object_type, object_id):
                 st.rerun()
     st.caption(" · ".join(f"<span style='color:{c}'>●</span> {t}" for t, c in TYPE_COLORS.items()),
                unsafe_allow_html=True)
-    st.caption("One hop from the selected object (two for a build: build, hulls, their sorties). "
-               "Click a node, or use the link buttons, to open it.")
+    st.caption("A Search Around-style neighborhood: every object one link away from the selected one (for a "
+               "build, also its hulls' sorties). Click a node, or use the link buttons, to open it.")
 
 
 def ex_type_changed():
     st.session_state.pop(vkey("ex_id"), None)
 
 
-def page_explorer():
+def page_object_view():
     types = list(queries.OBJECT_TYPES)
     c1, c2 = st.columns([1, 3])
     with c1:
@@ -807,7 +843,7 @@ def page_explorer():
     left, right = st.columns([3, 2])
     with left:
         section("Properties")
-        property_panel(obj)
+        property_panel(object_type, obj)
 
         section("Links")
         links = queries.object_links(object_type, object_id)
@@ -822,7 +858,7 @@ def page_explorer():
         section("Actions")
         explorer_actions(object_type, object_id)
     with right:
-        section("Neighborhood")
+        section("Search Around")
         neighborhood_graph(object_type, object_id)
 
 
@@ -917,6 +953,9 @@ def page_data_model():
     st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True, row_height=28)
     st.subheader("Object types and links")
     st.graphviz_chart(ONTOLOGY_DOT)
+    st.caption("Seven link types. Each can be walked from both sides in the Object view (a vessel lists its "
+               "reports and hold decisions; a build lists the reports implicating it). \"Same symptom\" lives in "
+               "its own link table and exists only once a person confirms it.")
     st.subheader("AI log (last 20)")
     log = queries.recent_ai_log(20)
     if log:
@@ -1065,7 +1104,7 @@ def main():
     if not key_ok:
         st.warning("ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works.")
     show_flash()
-    if page in ("Review queue", "Explorer"):
+    if page in ("Review queue", "Object view"):
         next_step_after_confirm()
     if page == "Review queue":
         page_review_queue(key_ok)
@@ -1073,8 +1112,8 @@ def main():
         page_exposure(key_ok)
     elif page == "Sortie board":
         page_sortie_board()
-    elif page == "Explorer":
-        page_explorer()
+    elif page == "Object view":
+        page_object_view()
     elif page == "Data & model":
         page_data_model()
     else:
