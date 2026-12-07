@@ -86,6 +86,7 @@ R-0032 is an expected miss. It reads like an autonomy glitch, and the follow-up 
 | `app.py` | Streamlit UI |
 | `evals.py` | Labeled evals |
 | `tests/` | pytest suite; each test builds a fresh db from the real CSVs |
+| `.streamlit/config.toml` | Dark theme (neutral grays, one muted blue accent, compact type) |
 | `DECISIONS.md` | Every decision and routine choice made during the build |
 | `DESIGN.md` | Why it is built this way, and what was rejected |
 

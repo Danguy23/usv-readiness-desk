@@ -93,3 +93,12 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 - The Explorer keeps a short trail of visited objects (last 8, no repeats) as link buttons.
 - The fleet table's build marker moved from the Build cell ("4.3.0 ⚠ implicated") to its own "Implicated build" column, so the Build cell holds a clean id that opens the build.
 - Reset and first-start builds pass `DB_PATH` explicitly to `pipeline.build_db`, so the app always rebuilds the db it reads.
+
+### Restyle (added after Step 7)
+- Theme in `.streamlit/config.toml`: neutral dark grays (`#1A1C1F` page, `#24272B` panels), light gray text (`#D5D8DC`), one muted blue accent (`#5A8DBE`), Streamlit's own sans-serif at 13 px with smaller headings. No vendor logos, names, fonts or color schemes in the UI.
+- Status pills use one color map everywhere: Ready/Covered green, Held/Uncovered red, Unreviewed gray, Proposed orange, Confirmed blue; hold outcomes Accepted red, Rejected gray; AI recommendations Hold red, Monitor orange. Tables show them with read-only `MultiselectColumn` pills (cell value `[status]`), text with Streamlit badges, HTML panels with CSS pills.
+- Dense tables: 28 px rows, sized to their rows (up to 20) so short tables never scroll. Key/value property panels (escaped HTML) replace bold-label lines on the Review queue, Exposure view and Explorer. Small uppercase section headings mark "Actions" and other sections.
+- Pass-rate and fleet metrics show no delta arrow (the arrow read as an improvement).
+- The ontology diagram on Data & model is styled for the dark background.
+- The graph component's page is transparent, so it sits directly on the dark theme with no special handling. Node tooltips are omitted because the component opens a node's tooltip text as a URL on double-click. The graph fills its column.
+- The look was checked in a real browser: headless Chromium via Playwright in a scratch venv (with `libasound` unpacked locally, no system install), with screenshots of every page and real clicks on the link buttons and on graph nodes. This harness is not part of the repo.

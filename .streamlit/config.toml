@@ -1,0 +1,38 @@
+# USV Readiness Desk: neutral dark theme, one muted blue accent, compact type.
+
+[theme]
+base = "dark"
+primaryColor = "#5A8DBE"
+backgroundColor = "#1A1C1F"
+secondaryBackgroundColor = "#24272B"
+textColor = "#D5D8DC"
+linkColor = "#7EA6CC"
+linkUnderline = false
+borderColor = "#34383E"
+showWidgetBorder = true
+dataframeBorderColor = "#2E3237"
+dataframeHeaderBackgroundColor = "#25292E"
+dataframeHeaderTextColor = "#A7AEB6"
+font = "sans-serif"
+codeFont = "monospace"
+baseFontSize = 13
+headingFontSizes = ["1.35rem", "1.12rem", "0.98rem", "0.9rem", "0.85rem", "0.8rem"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+baseRadius = "small"
+buttonRadius = "small"
+redColor = "#C96B6B"
+orangeColor = "#C9A04E"
+yellowColor = "#C2B25A"
+blueColor = "#5A8DBE"
+greenColor = "#58A57A"
+violetColor = "#9A84C6"
+grayColor = "#8B9096"
+
+[theme.sidebar]
+backgroundColor = "#1F2226"
+secondaryBackgroundColor = "#272A2F"
+borderColor = "#34383E"
+showSidebarBorder = true
+
+[client]
+toolbarMode = "minimal"

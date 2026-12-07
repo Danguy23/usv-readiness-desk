@@ -25,8 +25,10 @@ SEVERITY_LABELS = {1: "1 cosmetic", 2: "2 degraded but can sail", 3: "3 cannot s
 
 ONTOLOGY_DOT = """
 digraph ontology {
-  rankdir=LR;
-  node [shape=box, style=rounded];
+  rankdir=LR; bgcolor="transparent";
+  node [shape=box, style="rounded,filled", fillcolor="#24272B", color="#5A8DBE", fontcolor="#D5D8DC",
+        fontname="Helvetica", fontsize=11];
+  edge [color="#6B7178", fontcolor="#9AA0A6", fontname="Helvetica", fontsize=9];
   SoftwareBuild [label="Software Build"];
   Vessel; FaultReport [label="Fault Report"]; Sortie; HoldDecision [label="Hold Decision"];
   Vessel -> SoftwareBuild [label="runs build"];
@@ -37,6 +39,79 @@ digraph ontology {
   HoldDecision -> FaultReport [label="triggered by"];
 }
 """
+
+
+# ---------------------------------------------------------------- look and feel
+
+STATUS_COLORS = {
+    "Ready": "green", "Held": "red", "Covered": "green", "Uncovered": "red",
+    "Unreviewed": "gray", "Proposed": "orange", "Confirmed": "blue",
+    "Accepted": "red", "Rejected": "gray", "Hold": "red", "Monitor": "orange",
+}
+PILL_HEX = {"green": "#58A57A", "red": "#C96B6B", "orange": "#C9A04E", "blue": "#5A8DBE", "gray": "#8B9096"}
+
+STYLE = """
+<style>
+.block-container {padding-top: 2.2rem; padding-bottom: 2rem; max-width: 1560px;}
+h1 {letter-spacing: .01em; padding-bottom: .1rem;}
+h2 {color: #AEB5BD; padding-top: .2rem;}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {font-size: .78rem;}
+div[data-testid="stVerticalBlock"] {gap: .55rem;}
+.section-h {font-size: .7rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #9AA3AD;
+            border-bottom: 1px solid #34383E; padding: 0 0 4px; margin: 10px 0 4px;}
+table.props {width: 100%; border-collapse: collapse; font-size: .82rem; margin: 0 0 .4rem 0; border: none;}
+table.props th, table.props td {border: none; border-bottom: 1px solid #2C3035; padding: 3px 8px; vertical-align: top;}
+table.props th {text-align: left; font-weight: 500; color: #9AA3AD; width: 30%; white-space: nowrap;
+                background: #212428;}
+table.props td {color: #D5D8DC; word-break: break-word;}
+table.props tr:last-child th, table.props tr:last-child td {border-bottom: none;}
+.pill {display: inline-block; padding: 0 .55em; border-radius: 999px; font-size: .74rem; font-weight: 600;
+       line-height: 1.55; border: 1px solid; white-space: nowrap;}
+.pill-green {color: #8FD0A9; background: rgba(88,165,122,.16); border-color: rgba(88,165,122,.5);}
+.pill-red {color: #E39A9A; background: rgba(201,107,107,.16); border-color: rgba(201,107,107,.5);}
+.pill-orange {color: #E2C07E; background: rgba(201,160,78,.16); border-color: rgba(201,160,78,.5);}
+.pill-blue {color: #9DC0E2; background: rgba(90,141,190,.18); border-color: rgba(90,141,190,.55);}
+.pill-gray {color: #B5BAC0; background: rgba(139,144,150,.14); border-color: rgba(139,144,150,.45);}
+.muted {color: #7C838B;}
+.link-prefix {font-size: .78rem; color: #9AA3AD; padding-top: .35rem; white-space: nowrap;}
+button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .15rem; min-height: 1.6rem;
+                                             font-size: .82rem;}
+button[data-testid="stBaseButton-tertiary"]:hover {color: #A9C6E2; text-decoration: underline;}
+</style>
+"""
+
+
+def badge(value):
+    """Markdown status pill (Streamlit badge) in the status colour."""
+    return f":{STATUS_COLORS.get(value, 'gray')}-badge[{value}]"
+
+
+def pill_html(value):
+    color = STATUS_COLORS.get(value, "gray")
+    return f"<span class='pill pill-{color}'>{html.escape(str(value))}</span>"
+
+
+def pill_column(label, options):
+    """Table column that shows a status as a coloured pill (cell value: [status])."""
+    return st.column_config.MultiselectColumn(label, options=options, color=[STATUS_COLORS[o] for o in options])
+
+
+def properties(pairs):
+    """Dense key/value panel. Values are plain text unless given as ("html", markup)."""
+    rows = []
+    for key, value in pairs:
+        if isinstance(value, tuple) and value[0] == "html":
+            shown = value[1]
+        elif value is None or value == "":
+            shown = "<span class='muted'>none</span>"
+        else:
+            shown = html.escape(str(value))
+        rows.append(f"<tr><th>{html.escape(key)}</th><td>{shown}</td></tr>")
+    st.markdown(f"<table class='props'>{''.join(rows)}</table>", unsafe_allow_html=True)
+
+
+def section(title):
+    st.markdown(f"<div class='section-h'>{html.escape(title)}</div>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- helpers
@@ -91,6 +166,12 @@ def apply_pending_open():
     if not pending or queries.get_object(*pending) is None:
         return
     object_type, object_id = pending
+    trail = st.session_state.get("ex_trail", [])
+    here = (st.session_state.get("ex_type"), st.session_state.get("ex_id"))
+    if st.session_state.get("page") == "Explorer" and all(here):
+        trail = [t for t in trail if t != here] + [here]
+    trail = [t for t in trail if t != (object_type, object_id)] + [(object_type, object_id)]
+    st.session_state["ex_trail"] = trail[-8:]
     st.session_state["page"] = "Explorer"
     st.session_state["ex_type"] = object_type
     st.session_state["ex_id"] = object_id
@@ -135,7 +216,10 @@ def id_table(rows, key, **kwargs):
             if object_type and value and queries.get_object(object_type, value) is not None:
                 request_open(object_type, value)
 
-    st.dataframe(rows, key=wkey, on_select=on_select, selection_mode="single-cell", hide_index=True, **kwargs)
+    if len(rows) <= 20:
+        kwargs.setdefault("height", 28 * (len(rows) + 1) + 3)
+    st.dataframe(rows, key=wkey, on_select=on_select, selection_mode="single-cell", hide_index=True,
+                 row_height=28, **kwargs)
 
 
 # ---------------------------------------------------------------- page 1
@@ -181,16 +265,17 @@ def page_review_queue(key_ok):
 
     with left:
         st.subheader(f"{rid} · {report['review_status']}")
-        st.markdown(
-            f"**Time:** {fmt_time(report['reported_at'])}  \n"
-            f"**Hull:** {report['hull_id']} (filed as “{report['hull_raw']}”)  \n"
-            f"**Reporter:** {report['reporter_role']}"
-        )
+        properties([
+            ("Status", ("html", pill_html(report["review_status"]))),
+            ("Time", fmt_time(report["reported_at"])),
+            ("Hull", f"{report['hull_id']} (filed as “{report['hull_raw']}”)"),
+            ("Reporter", report["reporter_role"]),
+        ])
         link_row([("Fault Report", rid), ("Vessel", report["hull_id"]),
                   ("Software Build", vessel["build_version"])], "queue", prefix="Open:")
         st.markdown("**Narrative**")
         st.text(report["narrative"])
-        st.markdown("**What the model is given**")
+        section("What the model is given")
         st.markdown(f"Comms dropouts (7d): **{vessel['comms_dropouts_7d']}**")
         prior = queries.prior_reports(rid)
         st.markdown(f"{report['hull_id']}'s reports in the 14 days before this one: **{len(prior)}**")
@@ -207,6 +292,7 @@ def page_review_queue(key_ok):
             st.caption("Unreviewed. Assess with AI, or fill in the fields and confirm.")
         fields = assessment_fields(report)
 
+        section("Actions")
         b1, b2 = st.columns(2)
         if b1.button("Assess with AI", key="assess", disabled=not key_ok):
             with st.spinner("Asking the model..."):
@@ -240,16 +326,16 @@ def page_exposure(key_ok):
     with c1:
         st.subheader(f"Build {build['version']}")
         link_row([("Software Build", build["version"]), ("Fault Report", rid)], "exp_build", prefix="Open:")
-        st.markdown(f"**Released:** {build['release_date']}")
+        properties([("Released", build["release_date"]), ("Release notes", build["release_notes"])])
         st.markdown("**Changed components**")
         st.markdown("\n".join(f"- {c.strip()}" for c in build["components_changed"].split(";")))
-        st.markdown(f"**Release notes:** {build['release_notes']}")
     with c2:
         hull = report["hull_id"]
         vessel = queries.get_vessel(hull)
         st.subheader(f"Reporting hull {hull}")
         link_row([("Vessel", hull)], "exp_rhull", prefix="Open:")
-        st.markdown(f"**Status:** {vessel['status']}  \n**Report:** {report['narrative']}")
+        properties([("Status", ("html", pill_html(vessel["status"]))), ("Report", report["narrative"])])
+        section("Actions")
         if hull in decisions:
             show_decision(decisions[hull])
         else:
@@ -276,7 +362,7 @@ def page_exposure(key_ok):
         [
             {
                 "Hull": h["hull_id"], "Class": h["vessel_class"], "Detachment": h["detachment"],
-                "Status": h["status"], "Comms dropouts (7d)": h["comms_dropouts_7d"],
+                "Status": [h["status"]], "Comms dropouts (7d)": h["comms_dropouts_7d"],
                 "Own reports (14d)": len(h["own_reports"]),
                 "Tomorrow": h["sortie_id"] or "no sortie tomorrow",
                 "Area": h["operating_area"] or "",
@@ -287,6 +373,7 @@ def page_exposure(key_ok):
             for h in exposed
         ],
         "exposed",
+        column_config={"Status": pill_column("Status", ["Ready", "Held"])},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
     st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Shown to you only; "
@@ -297,7 +384,7 @@ def page_exposure(key_ok):
         with st.container(border=True):
             sortie = (f"{h['sortie_id']}, {h['operating_area']}, sea state {h['sea_state']}, priority {h['priority']}"
                       if h["sortie_id"] else "no sortie tomorrow")
-            st.markdown(f"**{hid}** · {h['status']} · tomorrow: {sortie}")
+            st.markdown(f"**{hid}** {badge(h['status'])} · tomorrow: {sortie}")
             link_row([("Vessel", hid)] + ([("Sortie", h["sortie_id"])] if h["sortie_id"] else []),
                      f"exp_{hid}", prefix="Open:")
             with st.expander(f"Own reports (14d): {len(h['own_reports'])}"):
@@ -310,7 +397,7 @@ def page_exposure(key_ok):
             elif rec is None:
                 st.markdown("AI recommendation: **No recommendation**")
             else:
-                st.markdown(f"AI recommendation: **{rec['recommendation']}**: {rec['reason']}")
+                st.markdown(f"AI recommendation: {badge(rec['recommendation'])} {rec['reason']}")
             if hid in decisions:
                 show_decision(decisions[hid])
                 continue
@@ -339,7 +426,7 @@ def page_exposure(key_ok):
 
 def show_decision(d):
     icon = "Held" if d["outcome"] == "Accepted" else "Hold rejected"
-    st.markdown(f"**Decision: {icon}** ({d['source']}, {fmt_time(d['decided_at'])}): {d['reason']}")
+    st.markdown(f"**Decision: {icon}** {badge(d['outcome'])} ({d['source']}, {fmt_time(d['decided_at'])}): {d['reason']}")
 
 
 # ---------------------------------------------------------------- page 3
@@ -347,8 +434,8 @@ def show_decision(d):
 def page_sortie_board():
     counts = queries.fleet_status_counts()
     c1, c2 = st.columns(2)
-    c1.metric("Ready", counts["Ready"])
-    c2.metric("Held", counts["Held"])
+    c1.metric("Ready", counts["Ready"], border=True)
+    c2.metric("Held", counts["Held"], border=True)
 
     implicated = queries.implicated_builds()
     st.subheader("Fleet")
@@ -357,10 +444,11 @@ def page_sortie_board():
             {"Hull": v["hull_id"], "Class": v["vessel_class"], "Detachment": v["detachment"],
              "Build": v["build_version"],
              "Implicated build": "⚠ yes" if v["build_version"] in implicated else "",
-             "Status": v["status"], "Comms dropouts (7d)": v["comms_dropouts_7d"]}
+             "Status": [v["status"]], "Comms dropouts (7d)": v["comms_dropouts_7d"]}
             for v in queries.fleet()
         ],
         "fleet",
+        column_config={"Status": pill_column("Status", ["Ready", "Held"])},
     )
 
     sorties = queries.sorties_on(TOMORROW)
@@ -369,17 +457,21 @@ def page_sortie_board():
         [
             {"Sortie": s["sortie_id"], "Area": s["operating_area"], "Required class": s["required_class"],
              "Priority (1 = highest)": s["priority"], "Sea state": s["sea_state"],
-             "Assigned hull": s["assigned_hull_id"], "Coverage": s["coverage_status"]}
+             "Assigned hull": s["assigned_hull_id"], "Coverage": [s["coverage_status"]]}
             for s in sorties
         ],
         "sorties",
+        column_config={"Coverage": pill_column("Coverage", ["Covered", "Uncovered"])},
     )
     st.caption("Click a hull, build or sortie id to open it in the Explorer.")
 
-    for s in [s for s in sorties if s["coverage_status"] == "Uncovered"]:
+    uncovered = [s for s in sorties if s["coverage_status"] == "Uncovered"]
+    if uncovered:
+        section("Actions: uncovered sorties")
+    for s in uncovered:
         sid = s["sortie_id"]
         with st.container(border=True):
-            st.markdown(f"**{sid}** · Uncovered · {s['operating_area']} · {s['required_class']} · "
+            st.markdown(f"**{sid}** {badge('Uncovered')} · {s['operating_area']} · {s['required_class']} · "
                         f"priority {s['priority']} · sea state {s['sea_state']} · held hull {s['assigned_hull_id']}")
             link_row([("Sortie", sid), ("Vessel", s["assigned_hull_id"])], f"board_{sid}", prefix="Open:")
             hulls = queries.hull_eligibility(sid)
@@ -397,40 +489,22 @@ def page_sortie_board():
 
 # ---------------------------------------------------------------- page 4: Explorer
 
-STATUS_COLORS = {
-    "Ready": "green", "Held": "red", "Covered": "green", "Uncovered": "red",
-    "Unreviewed": "gray", "Proposed": "orange", "Confirmed": "blue",
-    "Accepted": "red", "Rejected": "gray", "Hold": "red", "Monitor": "orange",
-}
 STATUS_FIELDS = {"status", "coverage_status", "review_status", "outcome"}
 TYPE_COLORS = {"Vessel": "#5A8DBE", "Software Build": "#9A84C6", "Fault Report": "#C9A04E",
                "Sortie": "#58A57A", "Hold Decision": "#C96B6B"}
 
 
-def pill_html(value):
-    color = STATUS_COLORS.get(value, "gray")
-    return f"<span class='pill pill-{color}'>{html.escape(str(value))}</span>"
-
-
 def property_panel(obj):
-    rows = []
+    pairs = []
     for key, value in obj.items():
-        if value is None or value == "":
-            shown = "<span class='muted'>none</span>"
-        elif key in STATUS_FIELDS:
-            shown = pill_html(value)
-        elif key in ("reported_at", "confirmed_at", "decided_at"):
-            shown = html.escape(fmt_time(value))
-        elif key == "software_cause":
-            shown = "yes" if value else "no"
-        else:
-            shown = html.escape(str(value))
-        rows.append(f"<tr><th>{html.escape(key.replace('_', ' '))}</th><td>{shown}</td></tr>")
-    st.markdown(f"<table class='props'>{''.join(rows)}</table>", unsafe_allow_html=True)
-
-
-def section(title):
-    st.markdown(f"<div class='section-h'>{html.escape(title)}</div>", unsafe_allow_html=True)
+        if value is not None and key in STATUS_FIELDS:
+            value = ("html", pill_html(value))
+        elif value is not None and key in ("reported_at", "confirmed_at", "decided_at"):
+            value = fmt_time(value)
+        elif value is not None and key == "software_cause":
+            value = "yes" if value else "no"
+        pairs.append((key.replace("_", " "), value))
+    properties(pairs)
 
 
 def node_label(n):
@@ -456,16 +530,25 @@ def neighborhood_graph(object_type, object_id):
         st.graphviz_chart(neighborhood_dot(nb, current))
     else:
         size = {0: 24, 1: 15, 2: 10}
-        nodes = [GraphNode(id=n["id"], label=node_label(n), title=f"{n['type']} {n['object_id']}",
-                           color=TYPE_COLORS[n["type"]], size=size[n["hop"]], shape="dot",
-                           font={"color": "#D5D8DC", "size": 12 if n["hop"] < 2 else 10},
-                           borderWidth=3 if n["id"] == current else 1)
-                 for n in nb["nodes"]]
-        edges = [GraphEdge(source=e["source"], target=e["target"], label=e["label"], color="#5C636B",
-                           font={"color": "#8B9096", "size": 9, "strokeWidth": 0})
+        # No node `title`: the component opens a node's title as a URL on double-click.
+        nodes = []
+        for n in nb["nodes"]:
+            fill = TYPE_COLORS[n["type"]]
+            ring = "#E6E8EB" if n["id"] == current else TYPE_COLORS[n["type"]]
+            nodes.append(GraphNode(
+                id=n["id"], label=node_label(n), size=size[n["hop"]], shape="dot",
+                color={"background": fill, "border": ring,
+                       "highlight": {"background": fill, "border": "#E6E8EB"},
+                       "hover": {"background": fill, "border": "#E6E8EB"}},
+                borderWidth=3 if n["id"] == current else 1,
+                font={"color": "#D5D8DC", "size": 12 if n["hop"] < 2 else 10, "strokeWidth": 0},
+            ))
+        edges = [GraphEdge(source=e["source"], target=e["target"], label=e["label"],
+                           color="#6B7178",
+                           font={"color": "#9AA0A6", "size": 9, "strokeWidth": 0})
                  for e in nb["edges"]]
         clicked = agraph(nodes=nodes, edges=edges,
-                         config=GraphConfig(height=420, width=560, directed=True, physics=True, hierarchical=False))
+                         config=GraphConfig(height=420, width="100%", directed=True, physics=True, hierarchical=False))
         # The component keeps returning its last click; act on each click once per selected object.
         handled = st.session_state.setdefault("graph_handled", {})
         if clicked and clicked != current and handled.get(current) != clicked:
@@ -500,18 +583,20 @@ def page_explorer():
     with c2:
         object_id = st.selectbox("Object", ids, format_func=labels.get, key="ex_id")
 
-    # Trail of visited objects (most recent last, no repeats).
-    here = (object_type, object_id)
-    trail = [t for t in st.session_state.get("ex_trail", []) if t != here] + [here]
-    st.session_state["ex_trail"] = trail = trail[-8:]
-    if len(trail) > 1:
-        link_row([(t, i, f"{i}") for t, i in trail[:-1]], "trail", prefix="Visited:")
+    # Objects reached by navigation (links, table cells, graph), most recent last.
+    trail = [t for t in st.session_state.get("ex_trail", []) if t != (object_type, object_id)]
+    if trail:
+        link_row([(t, i, f"{i}") for t, i in trail], "trail", prefix="Visited:")
 
     st.subheader(f"{object_type} · {object_id}")
+    obj = queries.get_object(object_type, object_id)
+    status = next((obj[k] for k in STATUS_FIELDS if k in obj), None)
+    if status:
+        st.markdown(badge(status))
     left, right = st.columns([3, 2])
     with left:
         section("Properties")
-        property_panel(queries.get_object(object_type, object_id))
+        property_panel(obj)
 
         section("Links")
         links = queries.object_links(object_type, object_id)
@@ -594,10 +679,10 @@ def page_data_model():
     st.subheader("Cleaning stats")
     st.dataframe(
         [{"Stat": r["stat"], "Value": r["value"], "Detail": r["detail"] or ""} for r in queries.cleaning_stats()],
-        hide_index=True,
+        hide_index=True, row_height=28,
     )
     st.subheader("Object tables")
-    st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True)
+    st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True, row_height=28)
     st.subheader("Object types and links")
     st.graphviz_chart(ONTOLOGY_DOT)
     st.subheader("AI log (last 20)")
@@ -619,9 +704,9 @@ def page_evals():
                 f"**Runs per report:** {run['runs_per_report']}")
     c1, c2 = st.columns(2)
     c1.metric("Run-level pass rate", f"{run['runs_passed']}/{run['runs_total']}", f"{run['run_pass_rate']:.0%}",
-              delta_color="off")
+              delta_color="off", delta_arrow="off", border=True)
     c2.metric("Report-level pass rate", f"{run['reports_passed']}/{run['reports_total']}",
-              f"{run['report_pass_rate']:.0%}", delta_color="off")
+              f"{run['report_pass_rate']:.0%}", delta_color="off", delta_arrow="off", border=True)
     st.caption("Run-level: each of the 30 calls scored on its own. Report-level: a report passes only if all 3 "
                "of its runs pass. A run passes when subsystem and software cause match exactly and severity is "
                "within 1.")
@@ -671,6 +756,7 @@ def main():
     if not os.path.exists(DB_PATH):
         pipeline.build_db(db_path=DB_PATH)
 
+    st.markdown(STYLE, unsafe_allow_html=True)
     apply_pending_open()
     key_ok = bool(api_key())
     with st.sidebar:
