@@ -56,6 +56,11 @@ def run_action(fn, *args, success=None):
     return True
 
 
+def int_or_blank(value):
+    """Integer as text, or "" for None, so a column with gaps never displays as floats."""
+    return "" if value is None else str(int(value))
+
+
 def fmt_time(ts):
     return ts.replace("T", " ") if ts else ""
 
@@ -196,8 +201,9 @@ def page_exposure(key_ok):
                 "Own reports (14d)": len(h["own_reports"]),
                 "Tomorrow": h["sortie_id"] or "no sortie tomorrow",
                 "Area": h["operating_area"] or "",
-                "Sea state": "" if h["sea_state"] is None else str(h["sea_state"]),
-                "Priority": "" if h["priority"] is None else str(h["priority"]),
+                # Left join: hulls with no sortie have no sea state or priority. Shown blank,
+                # never as NaN, which would turn the whole column into floats (5.0).
+                "Sea state": int_or_blank(h["sea_state"]), "Priority": int_or_blank(h["priority"]),
             }
             for h in exposed
         ],

@@ -79,3 +79,4 @@ Decisions for the USV Readiness Desk (notional data). Sections 1 to 3 are copied
 
 ### Verification
 - The UI was checked headlessly with Streamlit's `AppTest` (clicking the real buttons, live model calls for Assess and Explain) and by booting `streamlit run` and hitting its health endpoint. This harness is not part of the repo; the plan's test list stays as written.
+- Table cells that can be empty (exposed hulls' sea state and priority, from the left join) are shown as integer text or blank via `app.int_or_blank`, never NaN; `tests/test_app.py` renders every page with data behind every table and fails on any float or NaN column.
