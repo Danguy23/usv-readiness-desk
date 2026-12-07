@@ -10,6 +10,7 @@ linkColor = "#7EA6CC"
 linkUnderline = false
 borderColor = "#34383E"
 showWidgetBorder = true
+showSidebarBorder = true
 dataframeBorderColor = "#2E3237"
 dataframeHeaderBackgroundColor = "#25292E"
 dataframeHeaderTextColor = "#A7AEB6"
@@ -32,7 +33,6 @@ grayColor = "#8B9096"
 backgroundColor = "#1F2226"
 secondaryBackgroundColor = "#272A2F"
 borderColor = "#34383E"
-showSidebarBorder = true
 
 [client]
 toolbarMode = "minimal"
