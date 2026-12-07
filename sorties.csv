@@ -1,0 +1,13 @@
+sortie_id,date,required_class,operating_area,priority,sea_state,assigned_hull_id
+S-001,2026-12-03,Class A,Offshore Box A,2,4,USV-07
+S-002,2026-12-07,Class A,Offshore Box B,1,5,USV-07
+S-003,2026-12-09,Class B,Inshore South,2,3,USV-11
+S-004,2026-12-11,Class B,Offshore Box A,1,5,USV-11
+S-005,2026-12-13,Class A,Offshore Box A,1,5,USV-03
+S-006,2026-12-13,Class B,Offshore Box B,3,5,USV-09
+S-007,2026-12-13,Class A,Harbor,2,1,USV-05
+S-008,2026-12-13,Class A,Inshore North,2,2,USV-01
+S-009,2026-12-13,Class A,Channel Approach,1,3,USV-04
+S-010,2026-12-13,Class A,Inshore South,3,2,USV-06
+S-011,2026-12-13,Class A,Offshore Box A,2,4,USV-08
+S-012,2026-12-13,Class B,Inshore North,2,3,USV-10

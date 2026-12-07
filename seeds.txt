@@ -1,0 +1,20 @@
+PLANTED | usv 07 lost link on handoff LOS to satcom ~0340, nav froze and went to loiter 6 min, came back after autonomy pkg restart. SS5 heavy chop. no hw faults on post check
+PLANTED | 07 brief nav hold during comms handoff on transit out, maybe 40 sec, recovered on its own. seas building. logging just in case
+PLANTED | USV-11 2215 nav froze right at comms switchover to satcom, DIW ~8 min in SS5. cycled autonomy stack remote, recovered. RTB early, hull and thrusters look fine
+PLANTED | Hull 11 link dropped 3 or 4 times on outbound leg, each time nav paused a sec. no alarms. calmer on return, didnt see it again
+DECOY | 04 nav acting weird in chop and link dropping in and out, figured autonomy glitch, rebooted pkg and it settled down. SS4
+DECOY | follow up on 04: antenna mount cracked at the base, was flexing in the chop. replaced mount
+DECOY | lost SATCOM ~20 min mid sortie, nav kept running preplanned route fine. post sortie found water in rf connector at mast, dried and resealed
+ROUTINE | stbd thruster temp alarm again, ran reduced rpm rest of sortie. same as last wk
+ROUTINE | port thruster grinding at low rpm, pulled for insp, fouled with line and kelp, cleared
+ROUTINE | batt pack 2 cell imbalance warning, swapped pack before next sortie
+ROUTINE | range came in short, batt 18% on RTB vs planned 35. headwind? recheck consumption numbers
+ROUTINE | GNSS position jumped ~200m for a few sec near the pier, prob multipath off the crane, no action
+ROUTINE | radar blanking stbd sector on and off, cleaned dome, ok after
+ROUTINE | EO/IR camera fogged inside housing, image useless last hr. need seal check
+ROUTINE | minor scrape port bow from pier contact during recovery, cosmetic
+ROUTINE | bilge pump running longer than normal, small seep at shaft seal, monitor
+ROUTINE | payload mast wouldnt fully deploy, manual reset worked
+ROUTINE | dock charger faulted overnight, boat only at 60% for AM sortie, launch delayed 1 hr
+ROUTINE | AIS not transmitting, power cycle fixed it
+ROUTINE | heading drift ~5 deg over sortie, recalibrated compass

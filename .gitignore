@@ -1,0 +1,5 @@
+.env
+.venv/
+ontology.db
+evals_results.csv
+__pycache__/

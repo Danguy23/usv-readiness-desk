@@ -1,0 +1,5 @@
+version,release_date,components_changed,release_notes
+4.1.0,2026-05-04,mission planner; obstacle avoidance tuning,Baseline fleet release. Updated mission planner UI and retuned obstacle avoidance gains for low speed.
+4.2.0,2026-07-20,battery management; telemetry logging,Improved state-of-charge estimation and added per-cell telemetry logging.
+4.2.3,2026-09-08,AIS integration; logging fixes,Patch release. Fixed AIS message timing and reduced log file size.
+4.3.0,2026-11-02,nav-comms handoff; satcom failover logic,Reworked the navigation-to-comms handoff so the autonomy stack switches between line-of-sight radio and satcom with less link downtime. New satcom failover logic.

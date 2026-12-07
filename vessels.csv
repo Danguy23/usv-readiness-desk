@@ -1,0 +1,13 @@
+hull_id,class,detachment,build_version,status,comms_dropouts_7d
+USV-01,Class A,North,4.2.0,Ready,0
+USV-02,Class A,North,4.2.3,Ready,0
+USV-03,Class A,North,4.3.0,Ready,10
+USV-04,Class A,North,4.1.0,Ready,1
+USV-05,Class A,North,4.3.0,Ready,9
+USV-06,Class A,North,4.2.3,Ready,1
+USV-07,Class A,South,4.3.0,Ready,7
+USV-08,Class A,South,4.2.0,Ready,0
+USV-09,Class B,South,4.3.0,Ready,12
+USV-10,Class B,South,4.1.0,Ready,0
+USV-11,Class B,South,4.3.0,Ready,6
+USV-12,Class B,South,4.3.0,Ready,7
