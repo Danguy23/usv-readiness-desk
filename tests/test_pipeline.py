@@ -113,3 +113,20 @@ def test_rebuild_is_deterministic_and_keeps_eval_rows(db_path):
 def test_foreign_keys_enforced(conn):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE vessel SET build_version = '9.9.9' WHERE hull_id = 'USV-01'")
+
+
+def test_schema_current_detects_an_older_db(db_path, tmp_path):
+    assert pipeline.schema_current(db_path)
+    assert not pipeline.schema_current(str(tmp_path / "missing.db"))
+    c = config.connect(db_path)
+    c.execute("INSERT INTO eval_run (started_at, model, runs_per_report, runs_passed, runs_total, run_pass_rate,"
+              " reports_passed, reports_total, report_pass_rate) VALUES ('t', 'm', 3, 1, 1, 1.0, 1, 1, 1.0)")
+    c.execute("ALTER TABLE hold_decision DROP COLUMN lift_reason")  # as built by an older version
+    c.commit()
+    c.close()
+    assert not pipeline.schema_current(db_path)
+    pipeline.build_db(db_path=db_path, data_dir=ROOT)  # what the app does on start in that case
+    assert pipeline.schema_current(db_path)
+    c = config.connect(db_path)
+    assert c.execute("SELECT COUNT(*) FROM eval_run").fetchone()[0] == 1  # eval rows kept
+    c.close()

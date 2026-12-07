@@ -81,15 +81,9 @@ def get_build(version, conn=None) -> dict | None:
 
 
 def implicated_builds(conn=None) -> set[str]:
-    """Distinct implicated_build over Confirmed reports."""
+    """Builds with status Implicated: implicated by a confirmed software-cause report and not cleared."""
     with _conn(conn) as c:
-        return {
-            r[0]
-            for r in c.execute(
-                "SELECT DISTINCT implicated_build FROM fault_report"
-                " WHERE review_status = 'Confirmed' AND implicated_build IS NOT NULL"
-            )
-        }
+        return {r[0] for r in c.execute("SELECT version FROM software_build WHERE status = 'Implicated'")}
 
 
 def compute_exposed_hulls(report_id, conn=None) -> list[dict]:

@@ -33,7 +33,11 @@ CREATE TABLE software_build (
     version            TEXT PRIMARY KEY,
     release_date       TEXT NOT NULL,
     components_changed TEXT NOT NULL,
-    release_notes      TEXT NOT NULL
+    release_notes      TEXT NOT NULL,
+    status             TEXT CHECK (status IS NULL OR status IN ('Implicated', 'Cleared')),
+    cleared_reason     TEXT,
+    cleared_by         TEXT,
+    cleared_at         TEXT
 );
 CREATE TABLE vessel (
     hull_id           TEXT PRIMARY KEY,
@@ -77,7 +81,11 @@ CREATE TABLE hold_decision (
     outcome     TEXT NOT NULL CHECK (outcome IN ('Accepted', 'Rejected')),
     reason      TEXT NOT NULL,
     source      TEXT NOT NULL CHECK (source IN ('AI', 'Manual')),
+    decided_by  TEXT NOT NULL DEFAULT 'OPSO (demo)',
     decided_at  TEXT NOT NULL,
+    lifted_at   TEXT,
+    lifted_by   TEXT,
+    lift_reason TEXT,
     UNIQUE (hull_id, report_id)
 );
 CREATE TABLE same_symptom_link (
@@ -281,6 +289,27 @@ def ensure_eval_tables(conn):
     conn.executescript(EVAL_SCHEMA)
 
 
+def _columns(conn):
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"
+                                         " AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    return {t: [r[1] for r in conn.execute(f"PRAGMA table_info({t})")] for t in tables}
+
+
+def schema_current(db_path=DB_PATH) -> bool:
+    """True if the db has every table and column this code expects (object, support and eval tables).
+    An ontology.db built by an older version is rebuilt by the app on start (eval rows are kept)."""
+    import sqlite3
+    if not os.path.exists(db_path):
+        return False
+    expected = sqlite3.connect(":memory:")
+    for stmt in (OBJECT_SCHEMA + EVAL_SCHEMA).split(";"):
+        if stmt.strip():
+            expected.execute(stmt)
+    want = _columns(expected)
+    have = _columns(connect(db_path))
+    return all(have.get(t) == cols for t, cols in want.items())
+
+
 def build_db(db_path=DB_PATH, data_dir=".") -> dict:
     """Rebuild object and support tables; keep eval tables. Returns cleaning stats."""
     builds, vessels, sorties, reports, stats = _load_inputs(data_dir)
@@ -299,7 +328,7 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
                 conn.execute(stmt)
 
         conn.executemany(
-            "INSERT INTO software_build VALUES (?, ?, ?, ?)",
+            "INSERT INTO software_build (version, release_date, components_changed, release_notes) VALUES (?, ?, ?, ?)",
             [(b["version"], b["release_date"], b["components_changed"], b["release_notes"]) for b in builds],
         )
         conn.executemany(

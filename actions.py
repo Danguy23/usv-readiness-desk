@@ -65,6 +65,9 @@ def confirm_assessment(report_id: str, fields: dict, conn=None) -> dict:
         implicated = None
         if fields["software_cause"]:
             implicated = queries.get_vessel(report["hull_id"], conn=c)["build_version"]
+            # The build is Implicated from now on (again, if it had been cleared) until clear_build.
+            c.execute("UPDATE software_build SET status = 'Implicated', cleared_reason = NULL, cleared_by = NULL,"
+                      " cleared_at = NULL WHERE version = ?", (implicated,))
         c.execute(
             "UPDATE fault_report SET subsystem = ?, severity = ?, software_cause = ?, rationale = ?,"
             " review_status = 'Confirmed', implicated_build = ?, confirmed_at = ? WHERE report_id = ?",
@@ -74,7 +77,13 @@ def confirm_assessment(report_id: str, fields: dict, conn=None) -> dict:
     return {"report_id": report_id, "review_status": "Confirmed", "implicated_build": implicated}
 
 
-def _hold_problem(c, hull_id, report_id, reason, accept):
+def _decider_problem(decided_by):
+    if not (isinstance(decided_by, str) and decided_by.strip()):
+        return "Decided by is required"
+    return None
+
+
+def _hold_problem(c, hull_id, report_id, reason, accept, decided_by=DEFAULT_DECIDER):
     """The first hold rule that fails, as a message, or None. Shared by the actions and by
     available_actions, so the Explorer never offers what the action would refuse.
 
@@ -96,6 +105,11 @@ def _hold_problem(c, hull_id, report_id, reason, accept):
     ).fetchone()
     if existing is not None:
         return f"{hull_id} already has a decision ({existing[0]}) for {report_id}"
+    build = queries.get_build(report["implicated_build"], conn=c)
+    if build["status"] == "Cleared":
+        return f"Build {build['version']} was cleared; no hold decisions are taken against it"
+    if _decider_problem(decided_by):
+        return _decider_problem(decided_by)
     if accept:
         if vessel["build_version"] != report["implicated_build"]:
             return f"{hull_id} runs {vessel['build_version']}, not implicated build {report['implicated_build']}"
@@ -104,19 +118,22 @@ def _hold_problem(c, hull_id, report_id, reason, accept):
     return None
 
 
-def apply_hold(hull_id: str, report_id: str, reason: str, source: str, conn=None) -> dict:
+def apply_hold(hull_id: str, report_id: str, reason: str, source: str, decided_by: str = DEFAULT_DECIDER,
+               conn=None) -> dict:
+    """Hold a hull on a confirmed software-cause report. Precautionary, pending program-office direction.
+    `source` says whether the AI recommended this hold unedited; `decided_by` is the person who decided."""
     if source not in ("AI", "Manual"):
         raise ActionError("source must be AI or Manual")
     if reason is None:
         raise ActionError("A reason is required")
     with _tx(conn) as c:
-        problem = _hold_problem(c, hull_id, report_id, reason, accept=True)
+        problem = _hold_problem(c, hull_id, report_id, reason, accept=True, decided_by=decided_by)
         if problem:
             raise ActionError(problem)
         cur = c.execute(
-            "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_at)"
-            " VALUES (?, ?, 'Accepted', ?, ?, ?)",
-            (hull_id, report_id, reason.strip(), source, _now()),
+            "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_by, decided_at)"
+            " VALUES (?, ?, 'Accepted', ?, ?, ?, ?)",
+            (hull_id, report_id, reason.strip(), source, decided_by.strip(), _now()),
         )
         decision_id = cur.lastrowid
         c.execute("UPDATE vessel SET status = 'Held' WHERE hull_id = ?", (hull_id,))
@@ -131,19 +148,92 @@ def apply_hold(hull_id: str, report_id: str, reason: str, source: str, conn=None
     return {"decision_id": decision_id, "hull_id": hull_id, "sorties_uncovered": uncovered}
 
 
-def reject_hold(hull_id: str, report_id: str, reason: str, conn=None) -> dict:
+def reject_hold(hull_id: str, report_id: str, reason: str, decided_by: str = DEFAULT_DECIDER, conn=None) -> dict:
     if reason is None:
         raise ActionError("A reason is required")
     with _tx(conn) as c:
-        problem = _hold_problem(c, hull_id, report_id, reason, accept=False)
+        problem = _hold_problem(c, hull_id, report_id, reason, accept=False, decided_by=decided_by)
         if problem:
             raise ActionError(problem)
         cur = c.execute(
-            "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_at)"
-            " VALUES (?, ?, 'Rejected', ?, 'Manual', ?)",
-            (hull_id, report_id, reason.strip(), _now()),
+            "INSERT INTO hold_decision (hull_id, report_id, outcome, reason, source, decided_by, decided_at)"
+            " VALUES (?, ?, 'Rejected', ?, 'Manual', ?, ?)",
+            (hull_id, report_id, reason.strip(), decided_by.strip(), _now()),
         )
     return {"decision_id": cur.lastrowid, "hull_id": hull_id}
+
+
+def _lift_problem(c, hull_id, reason, decided_by):
+    vessel = queries.get_vessel(hull_id, conn=c)
+    if vessel is None:
+        return f"Hull {hull_id} not found"
+    if vessel["status"] != "Held":
+        return f"{hull_id} is not Held"
+    if reason is not None and not (isinstance(reason, str) and reason.strip()):
+        return "A reason is required"
+    return _decider_problem(decided_by)
+
+
+def _lift(c, hull_id, reason, decided_by):
+    """Mark the hull's active holds lifted, set it Ready, re-cover its sorties tomorrow it still holds."""
+    now = _now()
+    lifted = [r[0] for r in c.execute(
+        "SELECT decision_id FROM hold_decision WHERE hull_id = ? AND outcome = 'Accepted' AND lifted_at IS NULL"
+        " ORDER BY decision_id", (hull_id,))]
+    c.execute("UPDATE hold_decision SET lifted_at = ?, lifted_by = ?, lift_reason = ?"
+              " WHERE hull_id = ? AND outcome = 'Accepted' AND lifted_at IS NULL",
+              (now, decided_by.strip(), reason.strip(), hull_id))
+    c.execute("UPDATE vessel SET status = 'Ready' WHERE hull_id = ?", (hull_id,))
+    covered = [r[0] for r in c.execute(
+        "SELECT sortie_id FROM sortie WHERE assigned_hull_id = ? AND sortie_date = ? AND coverage_status = 'Uncovered'"
+        " ORDER BY sortie_id", (hull_id, TOMORROW))]
+    c.execute("UPDATE sortie SET coverage_status = 'Covered' WHERE assigned_hull_id = ? AND sortie_date = ?"
+              " AND coverage_status = 'Uncovered'", (hull_id, TOMORROW))
+    return lifted, covered
+
+
+def lift_hold(hull_id: str, reason: str, decided_by: str, conn=None) -> dict:
+    """Return a Held hull to Ready. Its active hold decisions record who lifted them, when and why;
+    tomorrow's sorties still assigned to it go back to Covered (a reassigned sortie stays reassigned)."""
+    if reason is None:
+        raise ActionError("A reason is required")
+    with _tx(conn) as c:
+        problem = _lift_problem(c, hull_id, reason, decided_by)
+        if problem:
+            raise ActionError(problem)
+        lifted, covered = _lift(c, hull_id, reason, decided_by)
+    return {"hull_id": hull_id, "decisions_lifted": lifted, "sorties_covered": covered}
+
+
+def _clear_problem(c, version, reason, decided_by):
+    build = queries.get_build(version, conn=c)
+    if build is None:
+        return f"Build {version} not found"
+    if build["status"] != "Implicated":
+        return f"Build {version} is not Implicated" + (" (already Cleared)" if build["status"] == "Cleared" else "")
+    if reason is not None and not (isinstance(reason, str) and reason.strip()):
+        return "A reason is required"
+    return _decider_problem(decided_by)
+
+
+def clear_build(version: str, reason: str, decided_by: str, conn=None) -> dict:
+    """Mark an implicated build Cleared and lift the remaining holds on its hulls. Its hulls can then be
+    reassigned again. Rolling back to an earlier build is the program office's call and not an action here."""
+    if reason is None:
+        raise ActionError("A reason is required")
+    with _tx(conn) as c:
+        problem = _clear_problem(c, version, reason, decided_by)
+        if problem:
+            raise ActionError(problem)
+        c.execute("UPDATE software_build SET status = 'Cleared', cleared_reason = ?, cleared_by = ?, cleared_at = ?"
+                  " WHERE version = ?", (reason.strip(), decided_by.strip(), _now(), version))
+        hulls, covered = [], []
+        for (hull_id,) in c.execute("SELECT hull_id FROM vessel WHERE build_version = ? AND status = 'Held'"
+                                    " ORDER BY hull_id", (version,)).fetchall():
+            _, cov = _lift(c, hull_id, f"Build {version} cleared: {reason.strip()}", decided_by)
+            hulls.append(hull_id)
+            covered += cov
+    return {"version": version, "hulls_lifted": hulls, "sorties_covered": covered}
 
 
 def reassign_sortie(sortie_id: str, new_hull_id: str, conn=None) -> dict:
@@ -230,7 +320,7 @@ def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
     """The actions that are valid right now for one object, using the same checks as the actions.
 
     Each item: {action, label, and the arguments the action needs except user input (reason, fields)}.
-    Software Builds and Hold Decisions have no actions.
+    Hold Decisions have no actions of their own (a hold is lifted from its Vessel).
     """
     own = conn is None
     c = connect() if own else conn
@@ -263,6 +353,11 @@ def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
                     out.append({"action": "apply_hold", "label": f"Apply hold (re {rid})", "hull_id": hid, "report_id": rid})
                 if _hold_problem(c, hid, rid, None, False) is None:
                     out.append({"action": "reject_hold", "label": f"Reject hold (re {rid})", "hull_id": hid, "report_id": rid})
+            if _lift_problem(c, vessel["hull_id"], None, DEFAULT_DECIDER) is None:
+                out.append({"action": "lift_hold", "label": "Lift hold", "hull_id": vessel["hull_id"]})
+        elif object_type == "Software Build":
+            if _clear_problem(c, object_id, None, DEFAULT_DECIDER) is None:
+                out.append({"action": "clear_build", "label": "Clear build", "version": object_id})
         elif object_type == "Sortie":
             sortie = queries.get_sortie(object_id, conn=c)
             if sortie is None or sortie["coverage_status"] != "Uncovered":

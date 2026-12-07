@@ -18,7 +18,7 @@ import ai
 import graph_layout
 import pipeline
 import queries
-from config import DB_PATH, MODEL, SUBSYSTEMS, TOMORROW, api_key
+from config import DB_PATH, DEFAULT_DECIDER, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
 HEADER = "USV Readiness Desk (notional data)"
 PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
@@ -56,6 +56,7 @@ STATUS_COLORS = {
     "Ready": "green", "Held": "red", "Covered": "green", "Uncovered": "red",
     "Unreviewed": "gray", "Proposed": "orange", "Confirmed": "blue",
     "Accepted": "red", "Rejected": "gray", "Hold": "red", "Monitor": "orange",
+    "Implicated": "red", "Cleared": "green", "Lifted": "green",
 }
 PILL_HEX = {"green": "#58A57A", "red": "#C96B6B", "orange": "#C9A04E", "blue": "#5A8DBE", "gray": "#8B9096"}
 
@@ -397,14 +398,23 @@ def page_exposure(key_ok):
     report = by_id[rid]
     build = queries.get_build(report["implicated_build"])
     decisions = {d["hull_id"]: d for d in queries.hold_decisions(rid)}
+    cleared = build["status"] == "Cleared"
+    who = decided_by_field()
+    st.caption(DECISION_COPY)
 
     c1, c2 = st.columns(2)
     with c1:
         st.subheader(f"Build {build['version']}")
         link_row([("Software Build", build["version"]), ("Fault Report", rid)], "exp_build", prefix="Open:")
-        properties([("Released", build["release_date"]), ("Release notes", build["release_notes"])])
+        properties([("Status", ("html", pill_html(build["status"] or "Not implicated"))),
+                    ("Released", build["release_date"]), ("Release notes", build["release_notes"])]
+                   + ([("Cleared", f"{fmt_time(build['cleared_at'])} by {build['cleared_by']}: {build['cleared_reason']}")]
+                      if cleared else []))
         st.markdown("**Changed components**")
         st.markdown("\n".join(f"- {c.strip()}" for c in build["components_changed"].split(";")))
+        if build["status"] == "Implicated":
+            with st.expander(f"Clear build {build['version']}"):
+                clear_build_form(build["version"], who, "exp")
     with c2:
         hull = report["hull_id"]
         vessel = queries.get_vessel(hull)
@@ -415,16 +425,18 @@ def page_exposure(key_ok):
                     ("Same symptom (confirmed)", ", ".join(own_same))])
         section("Actions")
         if hull in decisions:
-            show_decision(decisions[hull])
+            show_decision(decisions[hull], who)
+        elif cleared:
+            st.caption(f"Build {build['version']} was cleared; no hold decisions are taken against it.")
         else:
             reason = st.text_input("Reason", key=vkey(f"rh_reason:{rid}"))
             if st.button("Hold reporting hull", key="hold_reporting"):
-                run_action(actions.apply_hold, hull, rid, reason, "Manual",
+                run_action(actions.apply_hold, hull, rid, reason, "Manual", who,
                            success=lambda o: f"{hull} Held. Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
                 st.rerun()
 
     st.divider()
-    related_panel(rid, report, build, key_ok)
+    related_panel(rid, report, build, key_ok, who)
 
     st.divider()
     exposed = queries.compute_exposed_hulls(rid)
@@ -486,7 +498,9 @@ def page_exposure(key_ok):
             else:
                 st.markdown(f"AI recommendation: {badge(rec['recommendation'])} {rec['reason']}")
             if hid in decisions:
-                show_decision(decisions[hid])
+                show_decision(decisions[hid], who)
+                continue
+            if cleared:
                 continue
             ai_reason = rec["reason"] if rec else ""
             stamp = exposure["created_at"] if exposure else "none"
@@ -494,12 +508,12 @@ def page_exposure(key_ok):
             a, r = st.columns(2)
             if a.button("Accept hold", key=f"accept:{hid}"):
                 source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
-                run_action(actions.apply_hold, hid, rid, reason, source,
+                run_action(actions.apply_hold, hid, rid, reason, source, who,
                            success=lambda o: f"{hid} Held ({source}). Sorties uncovered: "
                                              f"{', '.join(o['sorties_uncovered']) or 'none'}.")
                 st.rerun()
             if r.button("Reject hold", key=f"reject:{hid}"):
-                run_action(actions.reject_hold, hid, rid, reason, success=f"Hold on {hid} rejected.")
+                run_action(actions.reject_hold, hid, rid, reason, who, success=f"Hold on {hid} rejected.")
                 st.rerun()
 
     if exposure:
@@ -521,7 +535,7 @@ def quote_found(words, narrative):
     return norm(words).strip('"') in norm(narrative)
 
 
-def related_panel(rid, report, build, key_ok):
+def related_panel(rid, report, build, key_ok, who):
     """Computed Build -> Vessels -> Fault Reports list, the AI's proposed same-symptom matches,
     and a person's confirm/reject per proposal."""
     candidates = queries.build_reports(rid)
@@ -575,16 +589,51 @@ def related_panel(rid, report, build, key_ok):
             reason = st.text_input("Reason (required to reject)", key=vkey(f"link_reason:{rid}:{oid}"))
             row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
             if row.button("Confirm link", key=f"link_confirm:{oid}", type="primary"):
-                run_action(actions.confirm_related_link, rid, oid, success=f"{oid} linked to {rid} (same symptom).")
+                run_action(actions.confirm_related_link, rid, oid, who, success=f"{oid} linked to {rid} (same symptom).")
                 st.rerun()
             if row.button("Reject link", key=f"link_reject:{oid}"):
-                run_action(actions.reject_related_link, rid, oid, reason, success=f"Link {rid} to {oid} rejected.")
+                run_action(actions.reject_related_link, rid, oid, reason, who, success=f"Link {rid} to {oid} rejected.")
                 st.rerun()
 
 
-def show_decision(d):
+DECISION_COPY = ("The OPSO recommends; the CO approves. Holds are precautionary, pending program-office direction. "
+                 "Rolling back to an earlier build is the program office's call and out of scope here.")
+
+
+def decided_by_field():
+    """Who the decisions on this page are recorded as (free text)."""
+    return st.text_input("Decided by", value=DEFAULT_DECIDER, key=vkey("decided_by"),
+                         help="Recorded on every hold, lift, link and build decision made on this page.")
+
+
+def show_decision(d, who=None):
+    """A hold decision, its lifecycle, and (for an active hold) a Lift hold form."""
     icon = "Held" if d["outcome"] == "Accepted" else "Hold rejected"
-    st.markdown(f"**Decision: {icon}** {badge(d['outcome'])} ({d['source']}, {fmt_time(d['decided_at'])}): {d['reason']}")
+    source = "AI recommendation accepted" if d["source"] == "AI" else "manual"
+    st.markdown(f"**Decision: {icon}** {badge(d['outcome'])} ({source}, decided by {d['decided_by']}, "
+                f"{fmt_time(d['decided_at'])}): {d['reason']}")
+    if d["lifted_at"]:
+        st.markdown(f"**Lifted** {badge('Lifted')} by {d['lifted_by']}, {fmt_time(d['lifted_at'])}: {d['lift_reason']}")
+    elif d["outcome"] == "Accepted" and who is not None:
+        with st.expander(f"Lift hold on {d['hull_id']}"):
+            lift_hold_form(d["hull_id"], who, f"dec{d['decision_id']}")
+
+
+def lift_hold_form(hull_id, who, ctx):
+    reason = st.text_input("Reason for lifting", key=vkey(f"lift_reason:{ctx}:{hull_id}"))
+    if st.button("Lift hold", key=f"lift:{ctx}:{hull_id}"):
+        run_action(actions.lift_hold, hull_id, reason, who,
+                   success=lambda o: f"{hull_id} Ready. Sorties covered again: {', '.join(o['sorties_covered']) or 'none'}.")
+        st.rerun()
+
+
+def clear_build_form(version, who, ctx):
+    st.caption("Clearing the build lifts the remaining holds on its hulls and lets them be reassigned.")
+    reason = st.text_input("Reason for clearing", key=vkey(f"clear_reason:{ctx}:{version}"))
+    if st.button("Clear build", key=f"clear:{ctx}:{version}"):
+        run_action(actions.clear_build, version, reason, who,
+                   success=lambda o: f"Build {version} Cleared. Holds lifted: {', '.join(o['hulls_lifted']) or 'none'}.")
+        st.rerun()
 
 
 # ---------------------------------------------------------------- page 3
@@ -778,8 +827,8 @@ def page_explorer():
 
 
 def explorer_actions(object_type, object_id):
-    if object_type in ("Software Build", "Hold Decision"):
-        st.caption("No actions apply to this object type.")
+    if object_type == "Hold Decision":
+        st.caption("No actions apply to this object type. A hold is lifted from its Vessel.")
         return
     available = actions.available_actions(object_type, object_id)
     if not available:
@@ -791,6 +840,8 @@ def explorer_actions(object_type, object_id):
                 st.markdown("\n".join(f"- {h['reason']}" for h in queries.hull_eligibility(object_id)))
         return
 
+    who = decided_by_field()
+    st.caption(DECISION_COPY)
     holds = {}
     for a in available:
         if a["action"] == "confirm_assessment":
@@ -808,11 +859,19 @@ def explorer_actions(object_type, object_id):
                 reason = st.text_input("Reason (required to reject)", key=vkey(f"ex_link_reason:{anchor}:{oid}"))
                 row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
                 if row.button("Confirm link", key=f"ex_link_confirm:{anchor}:{oid}", type="primary"):
-                    run_action(actions.confirm_related_link, anchor, oid, success=f"{oid} linked to {anchor} (same symptom).")
+                    run_action(actions.confirm_related_link, anchor, oid, who, success=f"{oid} linked to {anchor} (same symptom).")
                     st.rerun()
                 if row.button("Reject link", key=f"ex_link_reject:{anchor}:{oid}"):
-                    run_action(actions.reject_related_link, anchor, oid, reason, success=f"Link {anchor} to {oid} rejected.")
+                    run_action(actions.reject_related_link, anchor, oid, reason, who, success=f"Link {anchor} to {oid} rejected.")
                     st.rerun()
+        elif a["action"] == "lift_hold":
+            with st.container(border=True):
+                st.markdown(f"**Lift hold** on {a['hull_id']}: back to Ready; its sorties tomorrow are covered again")
+                lift_hold_form(a["hull_id"], who, "ex")
+        elif a["action"] == "clear_build":
+            with st.container(border=True):
+                st.markdown(f"**Clear build** {a['version']}")
+                clear_build_form(a["version"], who, "ex")
         elif a["action"] in ("apply_hold", "reject_hold"):
             holds.setdefault((a["hull_id"], a["report_id"]), []).append(a["action"])
         elif a["action"] == "reassign_sortie":
@@ -837,12 +896,12 @@ def explorer_actions(object_type, object_id):
             b1 = b2 = st.container(horizontal=True, horizontal_alignment="left", gap="small")
             if "apply_hold" in kinds and b1.button("Apply hold", key=f"ex_apply:{hid}:{rid}", type="primary"):
                 source = "AI" if rec and rec["recommendation"] == "Hold" and reason.strip() == ai_reason.strip() else "Manual"
-                run_action(actions.apply_hold, hid, rid, reason, source,
+                run_action(actions.apply_hold, hid, rid, reason, source, who,
                            success=lambda o: f"{hid} Held ({source}). Sorties uncovered: "
                                              f"{', '.join(o['sorties_uncovered']) or 'none'}.")
                 st.rerun()
             if "reject_hold" in kinds and b2.button("Reject hold", key=f"ex_reject:{hid}:{rid}"):
-                run_action(actions.reject_hold, hid, rid, reason, success=f"Hold on {hid} rejected.")
+                run_action(actions.reject_hold, hid, rid, reason, who, success=f"Hold on {hid} rejected.")
                 st.rerun()
 
 
@@ -993,7 +1052,7 @@ def icon_rail():
 
 def main():
     st.set_page_config(page_title="USV Readiness Desk", layout="wide")
-    if not os.path.exists(DB_PATH):
+    if not pipeline.schema_current(DB_PATH):  # missing, or built by an older version: rebuild (evals kept)
         pipeline.build_db(db_path=DB_PATH)
 
     st.markdown(STYLE, unsafe_allow_html=True)

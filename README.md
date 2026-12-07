@@ -4,6 +4,10 @@ A small operations app for an unmanned surface vessel (USV) squadron. All data i
 
 It is a hand-built stand-in for a Palantir Foundry / AIP workflow, using SQLite, Python and Streamlit. See [the mapping](#foundry--aip-mapping) below and [DESIGN.md](DESIGN.md) for the reasoning.
 
+## Who decides
+
+The squadron operations officer (OPSO) recommends; the commanding officer (CO) approves. Every hold is precautionary, pending direction from the program office that owns the software. Each decision records who made it (`decided_by`, free text, default "OPSO (demo)"). A hold ends with **Lift hold** (the hull returns to Ready and its sortie tomorrow is covered again) or when the build is cleared: **Clear build** marks it Cleared and lifts the holds that remain. Rolling back to an earlier build is the program office's call and out of scope for this app.
+
 ## Setup
 
 Requires Python 3.11+ with the `venv` module (on Debian/Ubuntu: `sudo apt install python3-venv`, or the versioned package such as `python3.14-venv`).
@@ -41,7 +45,7 @@ python evals.py           # 33 model calls: Function 1 pass rates, Function 3 pr
 | Page | What it does |
 |---|---|
 | Review queue | Unreviewed and Proposed reports, newest first. Shows the raw report and exactly what the model is given (comms dropouts and the hull's previous 14 days of reports). **Assess with AI** stores a proposal; **Confirm** records the person's assessment. |
-| Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), every report from hulls on that build in the 14 days before (**Find related reports with AI** proposes which describe the same symptom, quoting the words; a person confirms or rejects each link), and the computed list of other hulls on that build with tomorrow's sortie, each hull's own reports and its confirmed same-symptom reports. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull. |
+| Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), every report from hulls on that build in the 14 days before (**Find related reports with AI** proposes which describe the same symptom, quoting the words; a person confirms or rejects each link), and the computed list of other hulls on that build with tomorrow's sortie, each hull's own reports and its confirmed same-symptom reports. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull, **Lift hold** under an active hold, **Clear build** on the build panel. A "Decided by" field records who decided. |
 | Sortie board | Ready/Held counts, the fleet (implicated builds marked), tomorrow's sorties by priority (1 = highest), and a **Reassign** control for each uncovered sortie listing only eligible hulls, with reasons when none qualify. |
 | Explorer | Pick an object type (Vessel, Software Build, Fault Report, Sortie, Hold Decision) and an object. Shows its properties, its linked objects as buttons (Vessel <-> Build, Report -> Vessel and implicated Build, Sortie <-> Vessel, Hold Decision -> Vessel and Report), only the actions valid for it right now (the same `actions.py` functions and rules), and a clickable neighborhood graph (one hop; build -> hulls -> sorties for a build). Hull, report, build and sortie ids on the other pages (link buttons and table cells) open the object here. |
 | Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |

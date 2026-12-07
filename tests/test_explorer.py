@@ -100,16 +100,24 @@ def test_vessel_actions(conn):
                                                ("reject_hold", "USV-03", "R-0060", None)]
     assert names(conn, "Vessel", "USV-02") == []  # not on the implicated build
     actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
-    assert names(conn, "Vessel", "USV-03") == []  # decided
+    assert names(conn, "Vessel", "USV-03") == [("lift_hold", "USV-03", None, None)]  # decided, now Held
     actions.reject_hold("USV-05", "R-0060", "harbor", conn=conn)
     assert names(conn, "Vessel", "USV-05") == []
+    actions.lift_hold("USV-03", "Inspected; handoff logs clean", "CO (demo)", conn=conn)
+    assert names(conn, "Vessel", "USV-03") == []  # Ready again, and its one decision is taken
 
 
-def test_build_and_decision_have_no_actions(conn):
+def test_build_actions_and_decision_has_none(conn):
+    assert actions.available_actions("Software Build", "4.3.0", conn=conn) == []  # not implicated
     confirm_r0060(conn)
     d = actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
-    assert names(conn, "Software Build", "4.3.0") == []
+    assert actions.available_actions("Software Build", "4.3.0", conn=conn) == [
+        {"action": "clear_build", "label": "Clear build", "version": "4.3.0"}]
+    assert actions.available_actions("Software Build", "4.2.0", conn=conn) == []
     assert names(conn, "Hold Decision", d["decision_id"]) == []
+    actions.clear_build("4.3.0", "Vendor patch verified", "CO (demo)", conn=conn)
+    assert actions.available_actions("Software Build", "4.3.0", conn=conn) == []
+    assert names(conn, "Vessel", "USV-05") == []  # no hold decisions against a cleared build
 
 
 def test_sortie_actions(conn):
@@ -206,9 +214,11 @@ def test_deep_links_from_other_pages(app):
 
 
 def test_actions_render_and_run_from_the_explorer(app):
+    open_in_explorer(app, "Software Build", "4.2.0")
+    assert not [b for b in app.button if b.key and b.key.startswith(("ex_", "clear:", "lift:"))]
+    assert any("No actions are valid" in c.value for c in app.caption)
     open_in_explorer(app, "Software Build", "4.3.0")
-    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]
-    assert any("No actions apply" in c.value for c in app.caption)
+    assert [b.key for b in app.button if b.key and b.key.startswith("clear:")] == ["clear:ex:4.3.0"]
 
     open_in_explorer(app, "Vessel", "USV-03")
     keys = {b.key for b in app.button if b.key and b.key.startswith("ex_")}
@@ -216,8 +226,10 @@ def test_actions_render_and_run_from_the_explorer(app):
     app.text_area(key="ex_reason:USV-03:R-0060").input("Offshore SS5 tomorrow").run()
     app.button(key="ex_apply:USV-03:R-0060").click().run()
     assert [s.value for s in app.success] == ["USV-03 Held (Manual). Sorties uncovered: S-005."]
-    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]  # decided: nothing left
+    assert not [b for b in app.button if b.key and b.key.startswith("ex_")]  # decided: no hold buttons left
+    assert [b.key for b in app.button if b.key and b.key.startswith("lift:")] == ["lift:ex:USV-03"]
     assert queries.get_vessel("USV-03")["status"] == "Held"
+    assert queries.hold_decisions("R-0060")[0]["decided_by"] == "OPSO (demo)"
 
     app.button(key="open:link:Sortie|S-005").click().run()
     assert app.selectbox(key="ex_pick:S-005").options == ["USV-02"]
