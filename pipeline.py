@@ -12,6 +12,9 @@ from config import DB_PATH, DEDUP_MINUTES, SUBSYSTEMS, connect
 
 # Child-first, so foreign keys never block a drop.
 DROP_ORDER = [
+    "same_symptom_link",
+    "related_proposal",
+    "related_run",
     "hold_decision",
     "exposure_recommendation",
     "exposure_run",
@@ -77,6 +80,19 @@ CREATE TABLE hold_decision (
     decided_at  TEXT NOT NULL,
     UNIQUE (hull_id, report_id)
 );
+CREATE TABLE same_symptom_link (
+    link_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id      TEXT NOT NULL REFERENCES fault_report(report_id),
+    related_id     TEXT NOT NULL REFERENCES fault_report(report_id),
+    outcome        TEXT NOT NULL CHECK (outcome IN ('Confirmed', 'Rejected')),
+    source         TEXT NOT NULL CHECK (source IN ('AI', 'Manual')),
+    matching_words TEXT,
+    reason         TEXT,
+    decided_by     TEXT NOT NULL,
+    decided_at     TEXT NOT NULL,
+    UNIQUE (report_id, related_id),
+    CHECK (report_id != related_id)
+);
 CREATE TABLE cleaning_stat (
     stat   TEXT PRIMARY KEY,
     value  INTEGER NOT NULL,
@@ -96,6 +112,18 @@ CREATE TABLE exposure_recommendation (
     reason         TEXT NOT NULL,
     PRIMARY KEY (report_id, hull_id)
 );
+CREATE TABLE related_run (
+    report_id     TEXT PRIMARY KEY,
+    build_version TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE related_proposal (
+    report_id      TEXT NOT NULL,
+    related_id     TEXT NOT NULL,
+    matching_words TEXT NOT NULL,
+    PRIMARY KEY (report_id, related_id)
+);
 CREATE TABLE ai_log (
     log_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -104,7 +132,8 @@ CREATE TABLE ai_log (
     model      TEXT NOT NULL,
     attempt    INTEGER NOT NULL,
     outcome    TEXT NOT NULL CHECK (outcome IN
-               ('ok', 'invalid_json', 'invalid_fields', 'dropped_hull', 'missing_hull', 'api_error')),
+               ('ok', 'invalid_json', 'invalid_fields', 'dropped_hull', 'missing_hull', 'dropped_report',
+                'api_error')),
     detail     TEXT
 );
 """
@@ -138,6 +167,31 @@ CREATE TABLE IF NOT EXISTS eval_result (
     passed                  INTEGER NOT NULL,
     error                   TEXT,
     PRIMARY KEY (run_id, report_id, run_number)
+);
+CREATE TABLE IF NOT EXISTS related_eval_run (
+    run_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at       TEXT NOT NULL,
+    model            TEXT NOT NULL,
+    report_id        TEXT NOT NULL,
+    iterations       INTEGER NOT NULL,
+    candidates       INTEGER NOT NULL,
+    positives        INTEGER NOT NULL,
+    true_pos         INTEGER NOT NULL,
+    false_pos        INTEGER NOT NULL,
+    false_neg        INTEGER NOT NULL,
+    precision        REAL,
+    recall           REAL,
+    iterations_exact INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS related_eval_result (
+    run_id       INTEGER NOT NULL REFERENCES related_eval_run(run_id),
+    iteration    INTEGER NOT NULL,
+    candidate_id TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    expected     INTEGER NOT NULL,
+    proposed     INTEGER,
+    error        TEXT,
+    PRIMARY KEY (run_id, iteration, candidate_id)
 );
 """
 

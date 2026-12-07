@@ -210,31 +210,48 @@ def test_reassign_success_sets_covered(conn):
 # ---------------------------------------------------------------- scripted demo
 
 def test_scripted_demo_end_state(conn):
+    """PLAN.md revision 4 demo flow, without the UI (the AI steps use fake replies)."""
+    from test_ai import ALL5, FakeClient, exposure_reply
+    from test_related import GOOD3
+    import ai
+
     confirm_r0060(conn)
     assert queries.get_report("R-0060", conn=conn)["implicated_build"] == "4.3.0"
+
+    # Find related: the AI proposes R-0042, R-0050 (USV-07) and R-0055 (USV-11); a person confirms each.
+    ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
+    assert set(queries.get_related("R-0060", conn=conn)["proposals"]) == {"R-0042", "R-0050", "R-0055"}
+    for rid in ("R-0042", "R-0050", "R-0055"):
+        actions.confirm_related_link("R-0060", rid, conn=conn)
+    ai.explain_exposure("R-0060", client=FakeClient(exposure_reply(ALL5)), conn=conn)
+
+    actions.apply_hold("USV-11", "R-0060", "Reporting hull: nav froze at the satcom switchover", "Manual", conn=conn)
+    actions.apply_hold("USV-07", "R-0060", "Same fault twice (R-0042, R-0050)", "Manual", conn=conn)
     actions.apply_hold("USV-03", "R-0060", "Offshore Box A in SS5 tomorrow", "AI", conn=conn)
     actions.apply_hold("USV-09", "R-0060", "Offshore Box B in SS5 tomorrow", "AI", conn=conn)
     actions.reject_hold("USV-05", "R-0060", "Harbor sortie in SS1, LOS link the whole way", conn=conn)
-    assert queries.fleet_status_counts(conn=conn) == {"Ready": 10, "Held": 2}
+    assert queries.fleet_status_counts(conn=conn) == {"Ready": 8, "Held": 4}
     uncovered = [s["sortie_id"] for s in queries.sorties_on(conn=conn) if s["coverage_status"] == "Uncovered"]
     assert sorted(uncovered) == ["S-005", "S-006"]
 
     assert [h["hull_id"] for h in queries.hull_eligibility("S-005", conn=conn) if h["eligible"]] == ["USV-02"]
     actions.reassign_sortie("S-005", "USV-02", conn=conn)
+    s006 = {h["hull_id"]: h["reason"] for h in queries.hull_eligibility("S-006", conn=conn)}
     assert not any(h["eligible"] for h in queries.hull_eligibility("S-006", conn=conn))
+    assert "Held" in s006["USV-09"] and "Held" in s006["USV-11"]
+    assert "S-012" in s006["USV-10"] and "implicated build 4.3.0" in s006["USV-12"]
 
+    links = [(l["related_id"], l["outcome"]) for l in queries.same_symptom_links("R-0060", conn=conn)]
+    assert links == [("R-0042", "Confirmed"), ("R-0050", "Confirmed"), ("R-0055", "Confirmed")]
     decisions = {(d["hull_id"], d["outcome"]) for d in queries.hold_decisions(conn=conn)}
-    assert decisions == {("USV-03", "Accepted"), ("USV-09", "Accepted"), ("USV-05", "Rejected")}
+    assert decisions == {("USV-11", "Accepted"), ("USV-07", "Accepted"), ("USV-03", "Accepted"),
+                         ("USV-09", "Accepted"), ("USV-05", "Rejected")}
     held = {v["hull_id"] for v in queries.fleet(conn=conn) if v["status"] == "Held"}
-    assert held == {"USV-03", "USV-09"}
+    assert held == {"USV-03", "USV-07", "USV-09", "USV-11"}
     tomorrow = {s["sortie_id"]: s for s in queries.sorties_on(conn=conn)}
     assert len(tomorrow) == 8
     assert [sid for sid, s in tomorrow.items() if s["coverage_status"] == "Uncovered"] == ["S-006"]
     assert sum(s["coverage_status"] == "Covered" for s in tomorrow.values()) == 7
     assert tomorrow["S-005"]["assigned_hull_id"] == "USV-02"
     assert (tomorrow["S-007"]["assigned_hull_id"], tomorrow["S-007"]["coverage_status"]) == ("USV-05", "Covered")
-
-    # Optional step: holding the reporting hull changes no sortie.
-    out = actions.apply_hold("USV-11", "R-0060", "Reporting hull", "Manual", conn=conn)
-    assert out["sorties_uncovered"] == []
-    assert queries.fleet_status_counts(conn=conn) == {"Ready": 9, "Held": 3}
+    # Neither new hold uncovered a sortie: USV-07 and USV-11 have none tomorrow.

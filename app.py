@@ -410,7 +410,9 @@ def page_exposure(key_ok):
         vessel = queries.get_vessel(hull)
         st.subheader(f"Reporting hull {hull}")
         link_row([("Vessel", hull)], "exp_rhull", prefix="Open:")
-        properties([("Status", ("html", pill_html(vessel["status"]))), ("Report", report["narrative"])])
+        own_same = [r["report_id"] for r in queries.confirmed_same_symptom(rid) if r["hull_id"] == hull]
+        properties([("Status", ("html", pill_html(vessel["status"]))), ("Report", report["narrative"]),
+                    ("Same symptom (confirmed)", ", ".join(own_same))])
         section("Actions")
         if hull in decisions:
             show_decision(decisions[hull])
@@ -420,6 +422,9 @@ def page_exposure(key_ok):
                 run_action(actions.apply_hold, hull, rid, reason, "Manual",
                            success=lambda o: f"{hull} Held. Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
                 st.rerun()
+
+    st.divider()
+    related_panel(rid, report, build, key_ok)
 
     st.divider()
     exposed = queries.compute_exposed_hulls(rid)
@@ -440,6 +445,8 @@ def page_exposure(key_ok):
                 "Hull": h["hull_id"], "Class": h["vessel_class"], "Detachment": h["detachment"],
                 "Status": [h["status"]], "Comms dropouts (7d)": h["comms_dropouts_7d"],
                 "Own reports (14d)": len(h["own_reports"]),
+                "Same symptom (confirmed)": ", ".join(r["report_id"] for r in h["same_symptom"]),
+                "AI recommendation": [rec_of(exposure, h["hull_id"])] if rec_of(exposure, h["hull_id"]) else [],
                 "Tomorrow": h["sortie_id"] or "no sortie tomorrow",
                 "Area": h["operating_area"] or "",
                 # Left join: hulls with no sortie have no sea state or priority. Shown blank,
@@ -449,11 +456,12 @@ def page_exposure(key_ok):
             for h in exposed
         ],
         "exposed",
-        column_config={"Status": pill_column("Status", ["Ready", "Held"])},
+        column_config={"Status": pill_column("Status", ["Ready", "Held"]),
+                       "AI recommendation": pill_column("AI recommendation", ["Hold", "Monitor"])},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
-    st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Shown to you only; "
-               "not sent to the model. Open a hull below to read them.")
+    st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Only the ones a person "
+               "confirmed as the same symptom are sent to the model; open a hull below to read them all.")
 
     for h in exposed:
         hid = h["hull_id"]
@@ -463,6 +471,9 @@ def page_exposure(key_ok):
             st.markdown(f"**{hid}** {badge(h['status'])} · tomorrow: {sortie}")
             link_row([("Vessel", hid)] + ([("Sortie", h["sortie_id"])] if h["sortie_id"] else []),
                      f"exp_{hid}", prefix="Open:")
+            if h["same_symptom"]:
+                st.markdown("Same symptom (confirmed): " + "; ".join(
+                    f"**{r['report_id']}** ({fmt_time(r['reported_at'])[:10]})" for r in h["same_symptom"]))
             with st.expander(f"Own reports (14d): {len(h['own_reports'])}"):
                 for r in h["own_reports"]:
                     link_button("Fault Report", r["report_id"], f"own_{hid}")
@@ -498,6 +509,77 @@ def page_exposure(key_ok):
         if dropped:
             st.warning(f"The model also named {', '.join(dropped)}, which are not in the computed list. "
                        "They were dropped and logged.")
+
+
+def rec_of(exposure, hull_id):
+    rec = exposure["recommendations"].get(hull_id) if exposure else None
+    return rec["recommendation"] if rec else None
+
+
+def quote_found(words, narrative):
+    norm = lambda t: " ".join(t.lower().replace("“", '"').replace("”", '"').split())
+    return norm(words).strip('"') in norm(narrative)
+
+
+def related_panel(rid, report, build, key_ok):
+    """Computed Build -> Vessels -> Fault Reports list, the AI's proposed same-symptom matches,
+    and a person's confirm/reject per proposal."""
+    candidates = queries.build_reports(rid)
+    related = queries.get_related(rid)
+    proposals = related["proposals"] if related else {}
+    links = {l["related_id"]: l for l in queries.same_symptom_links(rid)}
+
+    head, button = st.columns([3, 1])
+    head.subheader(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
+    if button.button("Find related reports with AI", key="find_related", disabled=not key_ok or not candidates):
+        with st.spinner("Asking the model..."):
+            run_action(ai.find_related, rid,
+                       success=lambda o: f"{len(o['related'])} related report(s) proposed. Confirm or reject each.")
+        st.rerun()
+    if not candidates:
+        st.info(f"No hull on build {build['version']} filed a report in the 14 days before {rid}.")
+        return
+    id_table(
+        [
+            {"Report": r["report_id"], "Hull": r["hull_id"], "Time": fmt_time(r["reported_at"]),
+             "Narrative": r["narrative"],
+             "AI: same symptom": proposals.get(r["report_id"], "") if related else "",
+             "Link": [links[r["report_id"]]["outcome"]] if r["report_id"] in links else []}
+            for r in candidates
+        ],
+        "build_reports",
+        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"])},
+    )
+    st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
+               f"included) in the 14 days before {rid}. The model only proposes which ones describe the same "
+               "symptom, quoting the words; a person confirms or rejects each link.")
+    if related is None:
+        st.caption("AI matches: not requested yet.")
+        return
+    dropped = queries.related_dropped(rid)
+    if dropped:
+        st.warning(f"The model also named {', '.join(dropped)}, which are not in the computed list. "
+                   "They were dropped and logged.")
+    pending = [r for r in candidates if r["report_id"] in proposals and r["report_id"] not in links]
+    if not proposals:
+        st.caption("The model proposed no related reports.")
+    elif pending:
+        section("Actions: proposed links")
+    for r in pending:
+        oid, words = r["report_id"], proposals[r["report_id"]]
+        with st.container(border=True):
+            st.markdown(f"**{oid}** ({r['hull_id']}, {fmt_time(r['reported_at'])}) · AI quotes: “{words}”")
+            if not quote_found(words, r["narrative"]):
+                st.caption("The quote does not appear word for word in the report.")
+            link_row([("Fault Report", oid), ("Vessel", r["hull_id"])], f"rel_{oid}", prefix="Open:")
+            reason = st.text_input("Reason (required to reject)", key=vkey(f"link_reason:{rid}:{oid}"))
+            row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
+            if row.button("Confirm link", key=f"link_confirm:{oid}", type="primary"):
+                run_action(actions.confirm_related_link, rid, oid, success=f"{oid} linked to {rid} (same symptom).")
+                st.rerun()
+            if row.button("Reject link", key=f"link_reject:{oid}"):
+                run_action(actions.reject_related_link, rid, oid, reason, success=f"Link {rid} to {oid} rejected.")
+                st.rerun()
 
 
 def show_decision(d):
@@ -719,6 +801,18 @@ def explorer_actions(object_type, object_id):
                 if st.button("Confirm assessment", key=f"ex_confirm:{rid}", type="primary"):
                     run_confirm(rid, fields)
                     st.rerun()
+        elif a["action"] == "confirm_related_link":
+            anchor, oid = a["report_id"], a["related_id"]
+            with st.container(border=True):
+                st.markdown(f"**Same-symptom link** to {anchor} (proposed by AI) · AI quotes: “{a['matching_words']}”")
+                reason = st.text_input("Reason (required to reject)", key=vkey(f"ex_link_reason:{anchor}:{oid}"))
+                row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
+                if row.button("Confirm link", key=f"ex_link_confirm:{anchor}:{oid}", type="primary"):
+                    run_action(actions.confirm_related_link, anchor, oid, success=f"{oid} linked to {anchor} (same symptom).")
+                    st.rerun()
+                if row.button("Reject link", key=f"ex_link_reject:{anchor}:{oid}"):
+                    run_action(actions.reject_related_link, anchor, oid, reason, success=f"Link {anchor} to {oid} rejected.")
+                    st.rerun()
         elif a["action"] in ("apply_hold", "reject_hold"):
             holds.setdefault((a["hull_id"], a["report_id"]), []).append(a["action"])
         elif a["action"] == "reassign_sortie":
@@ -825,7 +919,44 @@ def page_evals():
         "found a cracked antenna mount (R-0034) was filed a day later, outside the \"prior 14 days\" the model "
         "sees. The model cannot know it. This is the case for a person confirming every assessment."
     )
+    related_eval_section()
     st.caption("Eval results are kept when the demo is Reset.")
+
+
+def related_eval_section():
+    st.subheader("Function 3: find related reports")
+    run = queries.latest_related_eval_run()
+    if run is None:
+        st.info("No Function 3 eval run yet. Run `python evals.py --only related` from the terminal.")
+        return
+    pct = lambda x: "n/a" if x is None else f"{x:.0%}"
+    st.markdown(f"**Model:** {run['model']} · **Run at:** {fmt_time(run['started_at'])} · **Report:** "
+                f"{run['report_id']} · **Iterations:** {run['iterations']} · **Candidates:** {run['candidates']} "
+                f"({run['positives']} expected)")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Precision", pct(run["precision"]), f"{run['true_pos']}/{run['true_pos'] + run['false_pos']} proposed were planted",
+              delta_color="off", delta_arrow="off", border=True)
+    c2.metric("Recall", pct(run["recall"]), f"{run['true_pos']}/{run['true_pos'] + run['false_neg']} planted were proposed",
+              delta_color="off", delta_arrow="off", border=True)
+    c3.metric("Exact set", f"{run['iterations_exact']}/{run['iterations']}", "iterations with exactly the planted reports",
+              delta_color="off", delta_arrow="off", border=True)
+    results = queries.related_eval_results(run["run_id"])
+    by_id = {}
+    for r in results:
+        by_id.setdefault(r["candidate_id"], []).append(r)
+    rows = []
+    for cid, rs in by_id.items():
+        row = {"Report": cid, "Tag (seeds.txt)": rs[0]["tag"], "Expected": "same symptom" if rs[0]["expected"] else "no"}
+        for r in rs:
+            row[f"Iteration {r['iteration']}"] = ("error" if r["proposed"] is None else
+                                                  ("proposed" if r["proposed"] else "—"))
+        row["Result"] = ("✓" if all(r["proposed"] == r["expected"] for r in rs) else "✗")
+        rows.append(row)
+    id_table(rows, "related_evals")
+    st.caption(f"Labels come from the seeds.txt tags: a candidate is expected when it was generated from a PLANTED "
+               f"story (the 4.3.0 handoff fault). The candidate set is what the function sees for {run['report_id']}: "
+               "reports from hulls on the reporting hull's build in the 14 days before it. The DECOY stories are on "
+               "hulls running other builds, so none is in this set.")
 
 
 # ---------------------------------------------------------------- main

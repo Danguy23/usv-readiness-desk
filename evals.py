@@ -1,19 +1,27 @@
-"""Evals (AIP Evals stand-in): run the assessment 3 times on each labeled report and score it.
+"""Evals: Function 1 (assess fault) on the labeled reports, 3 runs each, and Function 3 (find related
+reports) on R-0060's candidate set, 3 iterations, scored against the seeds.txt tags.
 
-Run as `python evals.py`. Uses ai.propose_assessment, so the review queue is never changed.
-Results go to eval_run / eval_result (kept across Reset) and to evals_results.csv.
+Run as `python evals.py` (both suites) or `python evals.py --only assess|related`. Uses the no-write
+variants ai.propose_assessment and ai.propose_related, so the review queue and links never change.
+Results go to the eval tables (kept across Reset); Function 1 results also go to evals_results.csv.
 """
+import argparse
 import csv
+import difflib
 import os
 import sys
 from datetime import datetime
 
 import ai
 import pipeline
+import queries
 from config import DB_PATH, MODEL, api_key, connect
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LABELS_PATH = os.path.join(ROOT, "labels_draft.csv")
+SEEDS_PATH = os.path.join(ROOT, "seeds.txt")
+RELATED_REPORT = "R-0060"  # Function 3 eval: the confirmed report whose candidate set is scored
+SEED_MATCH = 0.8           # a report takes the tag of the seed story it matches at this similarity or more
 CSV_PATH = "evals_results.csv"
 CHECKS = ("subsystem", "severity", "software_cause")
 CSV_FIELDS = [
@@ -179,13 +187,143 @@ def _print_report(out, labels, per_report, s):
         " (a report passes only if all its runs pass)")
 
 
-def main():
+# ---------------------------------------------------------------- Function 3: find related reports
+
+def _norm(text):
+    return " ".join(text.lower().split())
+
+
+def load_seed_tags(path=SEEDS_PATH) -> list[tuple[str, str]]:
+    """(tag, narrative) per line of seeds.txt: PLANTED, DECOY or ROUTINE."""
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            tag, sep, text = line.partition("|")
+            if sep:
+                out.append((tag.strip(), text.strip()))
+    return out
+
+
+def seed_tag(narrative, seeds) -> str:
+    """The tag of the seed story a report was generated from (best match at SEED_MATCH or more), else 'none'.
+    Reports reuse seed stories with typos, case changes and sign-offs, so the match is by similarity."""
+    best, ratio = "none", 0.0
+    for tag, text in seeds:
+        r = difflib.SequenceMatcher(None, _norm(text), _norm(narrative)).ratio()
+        if r > ratio:
+            best, ratio = tag, r
+    return best if ratio >= SEED_MATCH else "none"
+
+
+def related_labels(report_id=RELATED_REPORT, conn=None, seeds_path=SEEDS_PATH) -> tuple[str, list[dict]]:
+    """The candidate set Function 3 sees for `report_id` (reporting hull's build), each with its seeds.txt
+    tag; expected = PLANTED (the same planted software fault). Returns (build_version, candidates)."""
+    seeds = load_seed_tags(seeds_path)
+    c = conn or connect()
+    try:
+        report = queries.get_report(report_id, conn=c)
+        build = queries.get_vessel(report["hull_id"], conn=c)["build_version"]
+        cands = queries.candidate_reports(report_id, build, conn=c)
+    finally:
+        if conn is None:
+            c.close()
+    for r in cands:
+        r["tag"] = seed_tag(r["narrative"], seeds)
+        r["expected"] = r["tag"] == "PLANTED"
+    return build, cands
+
+
+def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=None, out=print,
+                      progress=None, seeds_path=SEEDS_PATH) -> dict:
+    """Call Function 3 `iterations` times on the report's candidate set; score precision and recall
+    against the seeds.txt tags. Uses ai.propose_related, so no proposal or link is written."""
+    own = conn is None
+    c = connect() if own else conn
+    try:
+        pipeline.ensure_eval_tables(c)
+        build, cands = related_labels(report_id, conn=c, seeds_path=seeds_path)
+        client = client or ai.get_client()
+        started_at = datetime.now().isoformat(timespec="seconds")
+        rows = []
+        tp = fp = fn = exact = 0
+        expected = {r["report_id"] for r in cands if r["expected"]}
+        for n in range(1, iterations + 1):
+            error, proposed = None, set()
+            try:
+                proposed = set(ai.propose_related(report_id, build_version=build, client=client, conn=c)["related"])
+            except ai.AIError as e:
+                error = str(e)
+            for r in cands:
+                rows.append({"iteration": n, "candidate_id": r["report_id"], "tag": r["tag"],
+                             "expected": int(r["expected"]),
+                             "proposed": None if error else int(r["report_id"] in proposed), "error": error})
+            tp += len(proposed & expected)
+            fp += len(proposed - expected)
+            fn += len(expected - proposed)
+            exact += int(error is None and proposed == expected)
+            if progress:
+                progress(f"{report_id} iteration {n}: proposed {sorted(proposed) if not error else 'error'}")
+        summary = {
+            "started_at": started_at, "model": MODEL, "report_id": report_id, "iterations": iterations,
+            "candidates": len(cands), "positives": len(expected), "true_pos": tp, "false_pos": fp, "false_neg": fn,
+            "precision": tp / (tp + fp) if tp + fp else None,
+            "recall": tp / (tp + fn) if tp + fn else None,
+            "iterations_exact": exact,
+        }
+        cols = list(summary)
+        with c:
+            run_id = c.execute(
+                f"INSERT INTO related_eval_run ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                tuple(summary[k] for k in cols),
+            ).lastrowid
+            c.executemany(
+                "INSERT INTO related_eval_result (run_id, iteration, candidate_id, tag, expected, proposed, error)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(run_id, r["iteration"], r["candidate_id"], r["tag"], r["expected"], r["proposed"], r["error"])
+                 for r in rows],
+            )
+    finally:
+        if own:
+            c.close()
+    summary["run_id"] = run_id
+    _print_related(out, summary, cands, rows)
+    return {**summary, "results": rows}
+
+
+def _pct(x):
+    return "n/a" if x is None else f"{x:.0%}"
+
+
+def _print_related(out, s, cands, rows):
+    out(f"Function 3 eval run {s['run_id']} · model {s['model']} · {s['report_id']} · {s['iterations']} iterations")
+    out(f"  candidate set: {s['candidates']} reports from build hulls in the 14 days before; "
+        f"{s['positives']} tagged PLANTED in seeds.txt (the expected matches)")
+    for r in cands:
+        got = "".join("?" if x["proposed"] is None else ("x" if x["proposed"] else ".")
+                      for x in rows if x["candidate_id"] == r["report_id"])
+        out(f"  {r['report_id']}  {r['tag']:<8} expected {'yes' if r['expected'] else 'no ':<3}  proposed per iteration: {got}")
+    out(f"  precision {_pct(s['precision'])} ({s['true_pos']}/{s['true_pos'] + s['false_pos']}), "
+        f"recall {_pct(s['recall'])} ({s['true_pos']}/{s['true_pos'] + s['false_neg']}), "
+        f"exact set in {s['iterations_exact']}/{s['iterations']} iterations")
+
+
+# ---------------------------------------------------------------- command line
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Run the labeled evals (Function 1 and Function 3).")
+    parser.add_argument("--only", choices=["assess", "related"], help="run one suite only")
+    args = parser.parse_args(argv)
     if not api_key():
         sys.exit("ANTHROPIC_API_KEY is not set (environment or .env). Evals need the model.")
     if not os.path.exists(DB_PATH):
         pipeline.build_db()
-    run_evals(progress=lambda msg: print(f"  ... {msg}", file=sys.stderr, flush=True))
-    print(f"\nSaved to {DB_PATH} (eval_run, eval_result) and {CSV_PATH}")
+    progress = lambda msg: print(f"  ... {msg}", file=sys.stderr, flush=True)
+    if args.only in (None, "assess"):
+        run_evals(progress=progress)
+        print(f"\nSaved to {DB_PATH} (eval_run, eval_result) and {CSV_PATH}\n")
+    if args.only in (None, "related"):
+        run_related_evals(progress=progress)
+        print(f"\nSaved to {DB_PATH} (related_eval_run, related_eval_result)")
 
 
 if __name__ == "__main__":

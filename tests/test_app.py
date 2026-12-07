@@ -15,6 +15,7 @@ from conftest import ROOT
 from test_ai import ALL5, GOOD, FakeClient, exposure_reply
 from test_evals import LabelEcho
 from test_queries import confirm_r0060
+from test_related import GOOD3
 
 PAGES = ["Review queue", "Exposure view", "Sortie board", "Explorer", "Data & model", "Evals"]
 
@@ -28,10 +29,14 @@ def app(conn, db_path, tmp_path, monkeypatch):
     # holds, an uncovered sortie, ai_log rows, and an eval run.
     ai.assess_fault("R-0055", client=FakeClient(GOOD), conn=conn)
     confirm_r0060(conn)
+    ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
+    actions.confirm_related_link("R-0060", "R-0042", conn=conn)
+    actions.reject_related_link("R-0060", "R-0055", "Different symptom", conn=conn)
     ai.explain_exposure("R-0060", client=FakeClient(exposure_reply(ALL5)), conn=conn)
     actions.apply_hold("USV-03", "R-0060", "Offshore SS5", "AI", conn=conn)
     actions.apply_hold("USV-09", "R-0060", "Offshore SS5", "AI", conn=conn)
     evals.run_evals(client=LabelEcho(conn), conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None)
+    evals.run_related_evals(client=FakeClient(GOOD3, GOOD3, {"related": []}), conn=conn, out=lambda _: None)
 
     at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=30).run()
     assert not at.exception
@@ -45,11 +50,24 @@ def render(at, page):
 
 
 def test_exposed_hulls_show_integers_and_blanks(app):
-    table = render(app, "Exposure view")[0]
+    table = next(t for t in render(app, "Exposure view") if "Sea state" in t.columns)
     assert list(table["Hull"]) == ["USV-03", "USV-05", "USV-07", "USV-09", "USV-12"]
     assert list(table["Sea state"]) == ["5", "1", "", "5", ""]
     assert list(table["Priority"]) == ["1", "2", "", "3", ""]
     assert list(table["Tomorrow"]) == ["S-005", "S-007", "no sortie tomorrow", "S-006", "no sortie tomorrow"]
+    assert list(table["Same symptom (confirmed)"]) == ["", "", "R-0042", "", ""]
+
+
+def test_build_reports_panel(app):
+    table = next(t for t in render(app, "Exposure view") if "AI: same symptom" in t.columns)
+    assert len(table) == 15
+    by_id = {r["Report"]: r for _, r in table.iterrows()}
+    assert list(by_id["R-0042"]["Link"]) == ["Confirmed"] and list(by_id["R-0055"]["Link"]) == ["Rejected"]
+    assert by_id["R-0050"]["AI: same symptom"].startswith("lost link on handoff") and list(by_id["R-0050"]["Link"]) == []
+    assert by_id["R-0047"]["AI: same symptom"] == ""
+    # Only the undecided proposal (R-0050) still offers Confirm / Reject.
+    assert {b.key for b in app.button if b.key and b.key.startswith("link_")} == {
+        "link_confirm:R-0050", "link_reject:R-0050"}
 
 
 def test_no_table_on_any_page_displays_floats(app):
@@ -60,9 +78,9 @@ def test_no_table_on_any_page_displays_floats(app):
             floats = [c for c in table.columns if table[c].dtype.kind == "f"]
             assert not floats, f"{page}: float columns {floats}"
             assert not table.isna().any().any(), f"{page}: missing values shown as NaN/None"
-    # Review queue history, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
-    # row counts, ai_log, eval results.
-    assert seen == 8
+    # Review queue history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
+    # row counts, ai_log, eval results, Function 3 eval results.
+    assert seen == 10
 
 
 

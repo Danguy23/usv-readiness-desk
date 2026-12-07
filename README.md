@@ -30,7 +30,8 @@ The model is `claude-sonnet-5-5` (`config.MODEL`).
 python pipeline.py        # builds ontology.db from the CSVs, prints cleaning stats
 pytest                    # full suite, no key needed (AI tests use a fake client)
 streamlit run app.py      # the app
-python evals.py           # 30 model calls; prints run-level and report-level pass rates
+python evals.py           # 33 model calls: Function 1 pass rates, Function 3 precision/recall
+                          # (--only assess or --only related runs one suite)
 ```
 
 `python pipeline.py` should print 60 reports read, 33 hull spellings normalized, 4 duplicates removed (R-0007, R-0017, R-0020, R-0059), 56 kept, 0 unknown hulls.
@@ -40,11 +41,11 @@ python evals.py           # 30 model calls; prints run-level and report-level pa
 | Page | What it does |
 |---|---|
 | Review queue | Unreviewed and Proposed reports, newest first. Shows the raw report and exactly what the model is given (comms dropouts and the hull's previous 14 days of reports). **Assess with AI** stores a proposal; **Confirm** records the person's assessment. |
-| Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), and the computed list of other hulls on that build with tomorrow's sortie and each hull's own reports from the 14 days before. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull. |
+| Exposure view | For a confirmed software-cause report: the build and what it changed, the reporting hull (with **Hold reporting hull**), every report from hulls on that build in the 14 days before (**Find related reports with AI** proposes which describe the same symptom, quoting the words; a person confirms or rejects each link), and the computed list of other hulls on that build with tomorrow's sortie, each hull's own reports and its confirmed same-symptom reports. **Explain exposure with AI** adds a Hold/Monitor recommendation per hull. **Accept hold** / **Reject hold** per hull. |
 | Sortie board | Ready/Held counts, the fleet (implicated builds marked), tomorrow's sorties by priority (1 = highest), and a **Reassign** control for each uncovered sortie listing only eligible hulls, with reasons when none qualify. |
 | Explorer | Pick an object type (Vessel, Software Build, Fault Report, Sortie, Hold Decision) and an object. Shows its properties, its linked objects as buttons (Vessel <-> Build, Report -> Vessel and implicated Build, Sortie <-> Vessel, Hold Decision -> Vessel and Report), only the actions valid for it right now (the same `actions.py` functions and rules), and a clickable neighborhood graph (one hop; build -> hulls -> sorties for a build). Hull, report, build and sortie ids on the other pages (link buttons and table cells) open the object here. |
 | Data & model | Cleaning stats, row counts, a graph of the 5 object types and 6 links, the last 20 AI calls. |
-| Evals | The latest `python evals.py` run: run-level and report-level pass rates and per-report results. |
+| Evals | The latest `python evals.py` run: Function 1's run-level and report-level pass rates and per-report results; Function 3's precision and recall on R-0060's candidate set. |
 
 Pages are chosen from the icon rail on the left (hover an icon for the page name). **Reset demo** is the circular-arrow icon at the bottom of the rail; it rebuilds the data from the CSVs and keeps eval results. The model name sits under it.
 
@@ -52,14 +53,14 @@ Pages are chosen from the icon rail on the left (hover an icon for the page name
 
 Start from **Reset demo**.
 
-1. **Review queue.** R-0060 (USV-11, 2026-12-11 22:15: "nav froze right at comms switchover to satcom") is on top. Click **Assess with AI**: a proposal appears, labeled "Proposed by AI, not confirmed".
-2. Check the proposal has software cause ticked and click **Confirm**. The report is Confirmed and implicates build 4.3.0.
-3. **Exposure view.** Build 4.3.0 changed the nav-comms handoff and satcom failover logic. Five other hulls run it: USV-03 (S-005, Offshore Box A, sea state 5), USV-05 (S-007, Harbor, sea state 1), USV-07 (no sortie tomorrow), USV-09 (S-006, Offshore Box B, sea state 5), USV-12 (no sortie tomorrow). Open USV-07's own reports: R-0042 (brief nav hold during comms handoff) and R-0050 (nav froze at the LOS-to-satcom handoff) are the same fault, on a second hull, filed days earlier. Nothing in the system linked them; the person reading does.
-4. Click **Explain exposure with AI** for a recommendation and reason per hull, plus a sentence on what evidence would clear the build.
-5. **Accept hold** on USV-03 and USV-09. Type a reason and **Reject hold** on USV-05. Leave USV-07 and USV-12.
-6. **Sortie board.** Ready 10, Held 2. S-005 and S-006 are Uncovered. Reassign S-005 to USV-02 (the only eligible hull). S-006 has no eligible hull: USV-09 is Held, USV-10 is on S-012, USV-11 and USV-12 run 4.3.0.
+1. **Review queue.** R-0060 (USV-11, 2026-12-11 22:15: "nav froze right at comms switchover to satcom, DIW ~8 min in SS5") is on top. Click **Assess with AI**: a proposal appears, labeled "Proposed by AI, not confirmed".
+2. Check the proposal has software cause ticked and click **Confirm**. The report is Confirmed and implicates build 4.3.0. Click **Open Exposure view for R-0060**.
+3. **Exposure view.** Build 4.3.0 changed the nav-comms handoff and satcom failover logic. The panel "Reports from build 4.3.0 hulls, 14 days before R-0060" lists 15 reports, computed by one traversal: Build -> Vessels -> Fault Reports. Click **Find related reports with AI**. The model proposes R-0042 and R-0050 (USV-07: "brief nav hold during comms handoff", "nav froze and went to loiter") and R-0055 (USV-11: "each time nav paused a sec"), quoting the words. **Confirm link** on each. USV-07 had the same fault twice, days earlier, and nothing had connected the three reports.
+4. Click **Explain exposure with AI**. USV-07's line now carries its two confirmed same-symptom reports, so the model sees that it has already shown the fault.
+5. **Hold reporting hull** USV-11. **Accept hold** on USV-07, USV-03 and USV-09. Type a reason and **Reject hold** on USV-05. Leave USV-12.
+6. **Sortie board.** Ready 8, Held 4. S-005 and S-006 are Uncovered. Reassign S-005 to USV-02 (the only eligible hull). S-006 has no eligible hull: USV-09 and USV-11 are Held, USV-10 is on S-012, USV-12 runs 4.3.0.
 
-End state: 3 hold decisions; USV-03 and USV-09 Held; 7 of tomorrow's 8 sorties Covered, S-006 Uncovered. `tests/test_actions.py::test_scripted_demo_end_state` replays this without the UI.
+End state: 3 confirmed same-symptom links; 5 hold decisions (USV-11, USV-07, USV-03, USV-09 held, USV-05 rejected); 7 of tomorrow's 8 sorties Covered, S-006 Uncovered. `tests/test_actions.py::test_scripted_demo_end_state` replays this without the UI.
 
 ## Evals
 

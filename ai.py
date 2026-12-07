@@ -18,6 +18,8 @@ from config import MODEL, SUBSYSTEMS, api_key, connect
 PROMPTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aip_prompts.md")
 ASSESS_HEADING = "Function 1: Assess fault"
 EXPOSURE_HEADING = "Function 2: Explain exposure"
+RELATED_HEADING = "Function 3: Find related reports"
+SHORT_TEXT = 120  # characters of a confirmed same-symptom report sent with Function 2
 MAX_TOKENS = 16000
 
 
@@ -134,6 +136,28 @@ def validate_exposure(obj) -> list[str]:
             problems.append(f"hulls[{i}].recommendation {h['recommendation']!r} is not Hold or Monitor")
         if not (isinstance(h["reason"], str) and h["reason"].strip()):
             problems.append(f"hulls[{i}].reason is not a non-empty string")
+    return problems
+
+
+def validate_related(obj) -> list[str]:
+    """Empty list = valid. Membership in the computed list is checked later by the filter."""
+    if not isinstance(obj, dict):
+        return ["reply is not a JSON object"]
+    problems = []
+    if set(obj) != {"related"}:
+        problems.append(f"keys must be exactly ['related'], got {sorted(obj)}")
+    related = obj.get("related")
+    if not isinstance(related, list):
+        problems.append("related is not a list")
+        return problems
+    for i, r in enumerate(related):
+        if not isinstance(r, dict) or set(r) != {"report_id", "matching_words"}:
+            problems.append(f"related[{i}] must have exactly report_id, matching_words")
+            continue
+        if not (isinstance(r["report_id"], str) and r["report_id"].strip()):
+            problems.append(f"related[{i}].report_id is not a non-empty string")
+        if not (isinstance(r["matching_words"], str) and r["matching_words"].strip()):
+            problems.append(f"related[{i}].matching_words is not a non-empty string")
     return problems
 
 
@@ -262,8 +286,16 @@ def assess_fault(report_id: str, client=None, conn=None) -> dict:
 
 # ---------------------------------------------------------------- Function 2: explain exposure
 
+def short_text(text, limit=SHORT_TEXT) -> str:
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0] + " ..."
+
+
 def exposure_message(exposed: list[dict]) -> str:
-    """One data line per exposed hull. Own reports are deliberately not included."""
+    """One data line per exposed hull, followed by the hull's reports that a person confirmed as the
+    same symptom (id, date, short text). Other own reports are deliberately not included."""
     lines = []
     for h in exposed:
         if h["sortie_id"]:
@@ -273,6 +305,8 @@ def exposure_message(exposed: list[dict]) -> str:
             )
         else:
             lines.append(f"{h['hull_id']}: no sortie tomorrow")
+        for r in h.get("same_symptom", []):
+            lines.append(f"  confirmed same symptom: {r['report_id']} ({r['reported_at'][:10]}): {short_text(r['narrative'])}")
     return "\n".join(lines)
 
 
@@ -333,4 +367,73 @@ def explain_exposure(report_id: str, client=None, conn=None) -> dict:
              "reason": recs.get(hid, {}).get("reason")}
             for hid in exposed_ids
         ]
+    return result
+
+
+# ---------------------------------------------------------------- Function 3: find related reports
+
+def related_message(report: dict, candidates: list[dict]) -> str:
+    """The data-only user message for Function 3."""
+    lines = ["Confirmed report narrative:", report["narrative"], "",
+             "Other fault reports from hulls on the same build, last 14 days:"]
+    if candidates:
+        lines += [f"- {r['report_id']} ({r['hull_id']}, {r['reported_at']}): {r['narrative']}" for r in candidates]
+    else:
+        lines.append("none")
+    return "\n".join(lines)
+
+
+def propose_related(report_id: str, build_version=None, client=None, conn=None) -> dict:
+    """Ask the model which computed candidates describe the same symptom; filter its answer.
+
+    `build_version` defaults to the confirmed report's implicated build (evals pass the reporting
+    hull's build so the report need not be confirmed). Writes only ai_log. Returns
+    {report_id, build_version, candidates, related: {id: words}, dropped: [id]}.
+    """
+    with _conn(conn) as c:
+        report = queries.get_report(report_id, conn=c)
+        if report is None:
+            raise AIError(f"Report {report_id} not found")
+        if build_version is None:
+            queries.build_reports(report_id, conn=c)  # raises unless Confirmed with a software cause
+            build_version = report["implicated_build"]
+        candidates = queries.candidate_reports(report_id, build_version, conn=c)
+        result = {"report_id": report_id, "build_version": build_version, "candidates": candidates,
+                  "related": {}, "dropped": []}
+        if not candidates:
+            return result
+        build = queries.get_build(build_version, conn=c)
+        system = fill_prompt(load_prompt(RELATED_HEADING),
+                             {"version": build["version"], "components_changed": build["components_changed"]})
+        user = related_message(report, candidates)
+        client = client or get_client()
+        obj, attempt = _call_validated(client, c, "find_related", report_id, system, user, validate_related)
+
+        # Filter: the computed list is authoritative, exactly as for Function 2.
+        known = {r["report_id"] for r in candidates}
+        for r in obj["related"]:
+            rid = r["report_id"].strip()
+            if rid not in known:
+                result["dropped"].append(rid)
+                _log(c, "find_related", report_id, attempt, "dropped_report", f"{rid} is not in the computed list")
+            elif rid not in result["related"]:  # duplicates: keep the first
+                result["related"][rid] = r["matching_words"].strip()
+    return result
+
+
+def find_related(report_id: str, client=None, conn=None) -> dict:
+    """Function 3 for a confirmed software-cause report. Saves the filtered proposals; links nothing.
+    A person confirms or rejects each proposed link through an action."""
+    with _conn(conn) as c:
+        result = propose_related(report_id, client=client, conn=c)
+        with c:
+            c.execute("DELETE FROM related_proposal WHERE report_id = ?", (report_id,))
+            c.execute(
+                "INSERT OR REPLACE INTO related_run (report_id, build_version, model, created_at) VALUES (?, ?, ?, ?)",
+                (report_id, result["build_version"], MODEL, _now()),
+            )
+            c.executemany(
+                "INSERT INTO related_proposal (report_id, related_id, matching_words) VALUES (?, ?, ?)",
+                [(report_id, rid, words) for rid, words in result["related"].items()],
+            )
     return result

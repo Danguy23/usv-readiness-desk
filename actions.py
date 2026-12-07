@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 import queries
-from config import SUBSYSTEMS, TOMORROW, connect
+from config import DEFAULT_DECIDER, SUBSYSTEMS, TOMORROW, connect
 
 
 class ActionError(Exception):
@@ -163,6 +163,67 @@ def reassign_sortie(sortie_id: str, new_hull_id: str, conn=None) -> dict:
     return {"sortie_id": sortie_id, "previous_hull_id": sortie["assigned_hull_id"], "new_hull_id": new_hull_id}
 
 
+# ---------------------------------------------------------------- same-symptom links
+
+def _link_problem(c, report_id, related_id, reason, decided_by):
+    """The first link rule that fails, as a message, or None (reason=None skips the reason check)."""
+    report = queries.get_report(report_id, conn=c)
+    if report is None:
+        return f"Report {report_id} not found"
+    if report["review_status"] != "Confirmed" or report["software_cause"] != 1:
+        return f"Report {report_id} is not a Confirmed software-cause report"
+    if queries.get_report(related_id, conn=c) is None:
+        return f"Report {related_id} not found"
+    if related_id not in {r["report_id"] for r in queries.build_reports(report_id, conn=c)}:
+        return (f"{related_id} is not a report from a hull on build {report['implicated_build']} "
+                f"in the 14 days before {report_id}")
+    existing = c.execute(
+        "SELECT outcome FROM same_symptom_link WHERE (report_id = ? AND related_id = ?)"
+        " OR (report_id = ? AND related_id = ?)",
+        (report_id, related_id, related_id, report_id),
+    ).fetchone()
+    if existing is not None:
+        return f"The link between {report_id} and {related_id} is already {existing[0]}"
+    if reason is not None and not (isinstance(reason, str) and reason.strip()):
+        return "A reason is required"
+    if not (isinstance(decided_by, str) and decided_by.strip()):
+        return "Decided by is required"
+    return None
+
+
+def _record_link(report_id, related_id, outcome, reason, decided_by, conn):
+    with _tx(conn) as c:
+        problem = _link_problem(c, report_id, related_id, reason if outcome == "Rejected" else None, decided_by)
+        if problem:
+            raise ActionError(problem)
+        proposed = c.execute(
+            "SELECT matching_words FROM related_proposal WHERE report_id = ? AND related_id = ?",
+            (report_id, related_id),
+        ).fetchone()
+        cur = c.execute(
+            "INSERT INTO same_symptom_link (report_id, related_id, outcome, source, matching_words, reason,"
+            " decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (report_id, related_id, outcome, "AI" if proposed else "Manual", proposed[0] if proposed else None,
+             reason.strip() if reason else None, decided_by.strip(), _now()),
+        )
+    return {"link_id": cur.lastrowid, "report_id": report_id, "related_id": related_id, "outcome": outcome,
+            "source": "AI" if proposed else "Manual"}
+
+
+def confirm_related_link(report_id: str, related_id: str, decided_by: str = DEFAULT_DECIDER, conn=None) -> dict:
+    """A person confirms that `related_id` shows the same symptom as the confirmed report `report_id`.
+    `related_id` must be in the computed list (queries.build_reports). Source is AI when the AI proposed it."""
+    return _record_link(report_id, related_id, "Confirmed", None, decided_by, conn)
+
+
+def reject_related_link(report_id: str, related_id: str, reason: str, decided_by: str = DEFAULT_DECIDER,
+                        conn=None) -> dict:
+    """A person rejects a proposed link; the rejection is recorded with its reason."""
+    if reason is None:
+        raise ActionError("A reason is required")
+    return _record_link(report_id, related_id, "Rejected", reason, decided_by, conn)
+
+
 # ---------------------------------------------------------------- availability (read-only)
 
 def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
@@ -179,6 +240,12 @@ def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
             report = queries.get_report(object_id, conn=c)
             if report is None:
                 return []
+            for p in queries.pending_link_proposals(report["report_id"], conn=c):
+                if _link_problem(c, p["report_id"], report["report_id"], None, DEFAULT_DECIDER) is None:
+                    for action, label in (("confirm_related_link", "Confirm link"), ("reject_related_link", "Reject link")):
+                        out.append({"action": action, "label": f"{label} to {p['report_id']}",
+                                    "report_id": p["report_id"], "related_id": report["report_id"],
+                                    "matching_words": p["matching_words"]})
             if report["review_status"] != "Confirmed":
                 out.append({"action": "confirm_assessment", "label": "Confirm assessment", "report_id": report["report_id"]})
             elif report["software_cause"] == 1 and _hold_problem(c, report["hull_id"], report["report_id"], None, True) is None:

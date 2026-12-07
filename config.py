@@ -20,6 +20,7 @@ SUBSYSTEMS = [
     "Payload",
 ]
 SEVERITIES = range(1, 5)
+DEFAULT_DECIDER = "OPSO (demo)"  # who a decision is recorded as, unless the person types another name
 
 
 def connect(db_path=None):

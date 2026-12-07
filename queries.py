@@ -100,8 +100,7 @@ def compute_exposed_hulls(report_id, conn=None) -> list[dict]:
         report = get_report(report_id, conn=c)
         if report is None:
             raise QueryError(f"Report {report_id} not found")
-        if report["review_status"] != "Confirmed" or report["software_cause"] != 1:
-            raise QueryError(f"Report {report_id} is not a Confirmed software-cause report")
+        _confirmed_software_report(report_id, c)
         hulls = _rows(c.execute(
             "SELECT v.hull_id, v.vessel_class, v.detachment, v.status, v.comms_dropouts_7d,"
             "       s.sortie_id, s.operating_area, s.sea_state, s.priority"
@@ -111,9 +110,89 @@ def compute_exposed_hulls(report_id, conn=None) -> list[dict]:
             " ORDER BY v.hull_id, s.sortie_id",
             (TOMORROW, report["implicated_build"], report["hull_id"]),
         ))
+        same = confirmed_same_symptom(report_id, conn=c)
         for h in hulls:
             h["own_reports"] = hull_reports_before(h["hull_id"], report["reported_at"], conn=c)
+            h["same_symptom"] = [r for r in same if r["hull_id"] == h["hull_id"]]
         return hulls
+
+
+def _confirmed_software_report(report_id, c):
+    report = get_report(report_id, conn=c)
+    if report is None:
+        raise QueryError(f"Report {report_id} not found")
+    if report["review_status"] != "Confirmed" or report["software_cause"] != 1:
+        raise QueryError(f"Report {report_id} is not a Confirmed software-cause report")
+    return report
+
+
+def candidate_reports(report_id, build_version, days=HISTORY_DAYS, conn=None) -> list[dict]:
+    """Every report from hulls on `build_version` in the `days` days strictly before `report_id`,
+    excluding that report, newest first. The reporting hull's own reports are included."""
+    with _conn(conn) as c:
+        report = get_report(report_id, conn=c)
+        if report is None:
+            raise QueryError(f"Report {report_id} not found")
+        start = (datetime.fromisoformat(report["reported_at"]) - timedelta(days=days)).isoformat(timespec="minutes")
+        return _rows(c.execute(
+            "SELECT f.report_id, f.reported_at, f.hull_id, f.narrative, f.review_status"
+            " FROM fault_report f JOIN vessel v ON v.hull_id = f.hull_id"
+            " WHERE v.build_version = ? AND f.reported_at >= ? AND f.reported_at < ? AND f.report_id != ?"
+            " ORDER BY f.reported_at DESC, f.report_id DESC",
+            (build_version, start, report["reported_at"], report_id),
+        ))
+
+
+def build_reports(report_id, conn=None) -> list[dict]:
+    """Computed traversal Build -> Vessels -> Fault Reports: all reports from hulls on the confirmed
+    report's implicated build in the 14 days before it, excluding the report itself.
+    Raises unless the report is Confirmed with a software cause."""
+    with _conn(conn) as c:
+        report = _confirmed_software_report(report_id, c)
+        return candidate_reports(report_id, report["implicated_build"], conn=c)
+
+
+def get_related(report_id, conn=None) -> dict | None:
+    """The saved find_related result for a report (proposed related ids with quotes), or None."""
+    with _conn(conn) as c:
+        run = c.execute("SELECT * FROM related_run WHERE report_id = ?", (report_id,)).fetchone()
+        if run is None:
+            return None
+        props = _rows(c.execute(
+            "SELECT related_id, matching_words FROM related_proposal WHERE report_id = ?", (report_id,)))
+        return {**dict(run), "proposals": {p["related_id"]: p["matching_words"] for p in props}}
+
+
+def same_symptom_links(report_id=None, conn=None) -> list[dict]:
+    """Decided same-symptom links (Confirmed or Rejected) for one confirmed report, or all."""
+    with _conn(conn) as c:
+        if report_id is None:
+            return _rows(c.execute("SELECT * FROM same_symptom_link ORDER BY link_id"))
+        return _rows(c.execute(
+            "SELECT * FROM same_symptom_link WHERE report_id = ? ORDER BY link_id", (report_id,)))
+
+
+def confirmed_same_symptom(report_id, conn=None) -> list[dict]:
+    """Reports a person confirmed as the same symptom as `report_id`, oldest first, with their hull and text."""
+    with _conn(conn) as c:
+        return _rows(c.execute(
+            "SELECT f.report_id, f.reported_at, f.hull_id, f.narrative, l.matching_words, l.source"
+            " FROM same_symptom_link l JOIN fault_report f ON f.report_id = l.related_id"
+            " WHERE l.report_id = ? AND l.outcome = 'Confirmed' ORDER BY f.reported_at, f.report_id",
+            (report_id,),
+        ))
+
+
+def pending_link_proposals(related_id, conn=None) -> list[dict]:
+    """AI-proposed links naming `related_id` that no one has decided yet: [{report_id, matching_words}]."""
+    with _conn(conn) as c:
+        return _rows(c.execute(
+            "SELECT p.report_id, p.matching_words FROM related_proposal p"
+            " WHERE p.related_id = ? AND NOT EXISTS (SELECT 1 FROM same_symptom_link l"
+            "   WHERE l.report_id = p.report_id AND l.related_id = p.related_id)"
+            " ORDER BY p.report_id",
+            (related_id,),
+        ))
 
 
 def get_exposure(report_id, conn=None) -> dict | None:
@@ -223,6 +302,7 @@ def hull_eligibility(sortie_id, conn=None) -> list[dict]:
 # ---------------------------------------------------------------- data, logs, evals
 
 OBJECT_TABLES = ["vessel", "software_build", "fault_report", "sortie", "hold_decision"]
+LINK_TABLES = ["same_symptom_link"]  # Fault Report <-> Fault Report, decided by a person
 
 
 def cleaning_stats(conn=None) -> list[dict]:
@@ -232,7 +312,7 @@ def cleaning_stats(conn=None) -> list[dict]:
 
 def table_counts(conn=None) -> dict:
     with _conn(conn) as c:
-        return {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in OBJECT_TABLES}
+        return {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in OBJECT_TABLES + LINK_TABLES}
 
 
 def recent_ai_log(limit=20, conn=None) -> list[dict]:
@@ -253,21 +333,44 @@ def eval_results(run_id, conn=None) -> list[dict]:
         ))
 
 
-def dropped_hulls(report_id, conn=None) -> list[str]:
-    """Hulls the model returned outside the computed list, in its latest explain_exposure run."""
+def latest_related_eval_run(conn=None) -> dict | None:
+    with _conn(conn) as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'related_eval_run'").fetchone():
+            return None
+        row = c.execute("SELECT * FROM related_eval_run ORDER BY run_id DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+
+def related_eval_results(run_id, conn=None) -> list[dict]:
+    with _conn(conn) as c:
+        return _rows(c.execute(
+            "SELECT * FROM related_eval_result WHERE run_id = ? ORDER BY candidate_id DESC, iteration", (run_id,)))
+
+
+def related_dropped(report_id, conn=None) -> list[str]:
+    """Report ids the model returned outside the computed list, in its latest find_related run."""
+    return _dropped_since_ok("find_related", "dropped_report", report_id, conn)
+
+
+def _dropped_since_ok(function, outcome, report_id, conn):
     with _conn(conn) as c:
         last_ok = c.execute(
-            "SELECT MAX(log_id) FROM ai_log WHERE function = 'explain_exposure' AND report_id = ? AND outcome = 'ok'",
-            (report_id,),
+            "SELECT MAX(log_id) FROM ai_log WHERE function = ? AND report_id = ? AND outcome = 'ok'",
+            (function, report_id),
         ).fetchone()[0]
         if last_ok is None:
             return []
         rows = c.execute(
-            "SELECT detail FROM ai_log WHERE function = 'explain_exposure' AND report_id = ?"
-            " AND outcome = 'dropped_hull' AND log_id > ? ORDER BY log_id",
-            (report_id, last_ok),
+            "SELECT detail FROM ai_log WHERE function = ? AND report_id = ? AND outcome = ? AND log_id > ?"
+            " ORDER BY log_id",
+            (function, report_id, outcome, last_ok),
         )
         return [r[0].split()[0] for r in rows]
+
+
+def dropped_hulls(report_id, conn=None) -> list[str]:
+    """Hulls the model returned outside the computed list, in its latest explain_exposure run."""
+    return _dropped_since_ok("explain_exposure", "dropped_hull", report_id, conn)
 
 
 def label_notes(path=None) -> dict:

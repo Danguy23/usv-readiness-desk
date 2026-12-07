@@ -19,6 +19,7 @@ Respond with only a JSON object, no other text:
 
 A fault with a software cause was confirmed on a hull running build {version}, which changed: {components_changed}.
 The hulls below run the same build. Their sorties tomorrow are listed with sea state and operating area.
+Under a hull, any of its earlier fault reports that a person has confirmed as the same symptom as this fault are listed. A hull with such a report has already shown the fault and is a strong Hold candidate.
 For each hull, return:
 - recommendation: Hold or Monitor
 - reason: one sentence tied to tomorrow's conditions and the confirmed fault
@@ -26,3 +27,14 @@ Then give one sentence on what evidence would clear this build.
 Only discuss hulls in the list. Do not add or remove hulls.
 Respond with only a JSON object, no other text:
 {"hulls": [{"hull_id": "USV-03", "recommendation": "Hold", "reason": "..."}], "clearing_evidence": "..."}
+
+## Function 3: Find related reports
+
+A fault with a software cause was confirmed on a hull running build {version}, which changed: {components_changed}.
+Given the confirmed report's narrative and the other fault reports filed in the 14 days before it by hulls running the same build (including the reporting hull), return the reports that describe the same symptom as the confirmed report, even if milder or worded differently. For each, return:
+- report_id: copied exactly from the list
+- matching_words: the words in that report that show the same symptom, quoted exactly from its narrative
+A report about a different problem does not match, even if it comes from the same hull. If none match, return an empty list.
+Only use report ids from the list. Do not add reports.
+Respond with only a JSON object, no other text:
+{"related": [{"report_id": "R-0000", "matching_words": "..."}]}
