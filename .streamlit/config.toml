@@ -1,38 +1,52 @@
-# USV Readiness Desk: neutral dark theme, one muted blue accent, compact type.
+# USV Readiness Desk: near-black dev-dashboard theme. One accent (soft purple) for links, focus and the
+# active nav item; every other colour is a status colour. Fonts are self-hosted from static/fonts (OFL).
+
+[server]
+enableStaticServing = true  # serves static/ (the two font files) at app/static/
 
 [theme]
 base = "dark"
-primaryColor = "#5A8DBE"
-backgroundColor = "#1A1C1F"
-secondaryBackgroundColor = "#24272B"
-textColor = "#D5D8DC"
-linkColor = "#7EA6CC"
+primaryColor = "#A895F9"
+backgroundColor = "#0A0A0C"
+secondaryBackgroundColor = "#16161A"
+textColor = "#E6E6EB"
+linkColor = "#B9AAFB"
 linkUnderline = false
-borderColor = "#34383E"
+borderColor = "#26262D"
 showWidgetBorder = true
 showSidebarBorder = true
-dataframeBorderColor = "#2E3237"
-dataframeHeaderBackgroundColor = "#25292E"
-dataframeHeaderTextColor = "#A7AEB6"
-font = "sans-serif"
-codeFont = "monospace"
+dataframeBorderColor = "#1F1F25"
+dataframeHeaderBackgroundColor = "#111114"
+dataframeHeaderTextColor = "#8A8A96"
+font = "Inter, sans-serif"
+codeFont = "'JetBrains Mono', monospace"
 baseFontSize = 16
-headingFontSizes = ["1.45rem", "1.18rem", "1.04rem", "0.95rem", "0.9rem", "0.85rem"]
+headingFontSizes = ["0.72rem", "1.6rem", "1.05rem", "0.95rem", "0.9rem", "0.85rem"]  # h1 is the small kicker
 headingFontWeights = [600, 600, 600, 600, 600, 600]
-baseRadius = "small"
-buttonRadius = "small"
-redColor = "#C96B6B"
-orangeColor = "#C9A04E"
-yellowColor = "#C2B25A"
-blueColor = "#5A8DBE"
-greenColor = "#58A57A"
-violetColor = "#9A84C6"
-grayColor = "#8B9096"
+baseRadius = "6px"
+buttonRadius = "6px"
+redColor = "#E8706B"
+orangeColor = "#E3A64B"
+yellowColor = "#D8BD5A"
+blueColor = "#7AA7E0"
+greenColor = "#4FBF8B"
+violetColor = "#A895F9"
+grayColor = "#8D8D99"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/Inter-latin-wght.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "JetBrains Mono"
+url = "app/static/fonts/JetBrainsMono-latin-wght.woff2"
+weight = "100 800"
 
 [theme.sidebar]
-backgroundColor = "#1F2226"
-secondaryBackgroundColor = "#272A2F"
-borderColor = "#34383E"
+backgroundColor = "#0D0D10"
+secondaryBackgroundColor = "#16161A"
+borderColor = "#1F1F25"
 
 [client]
 toolbarMode = "minimal"  # visitors see no developer menu
