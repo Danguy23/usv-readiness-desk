@@ -172,9 +172,9 @@ def test_exposure_message_carries_confirmed_same_symptom_reports_only(conn):
         actions.confirm_related_link("R-0060", rid, conn=conn)
     ai.explain_exposure("R-0060", client=client, conn=conn)
     user = client.calls[1]["messages"][0]["content"].splitlines()
-    i = user.index("USV-07: no sortie tomorrow")
+    i = user.index("USV-07: no mission tomorrow")
     assert user[i:i + 3] == [
-        "USV-07: no sortie tomorrow",
+        "USV-07: no mission tomorrow",
         "  confirmed same symptom: R-0042 (2026-12-03): 07 brief nav hold during comms handoff on transit out, "
         "maybe 40 sec, recovered on its own. seas building. logging just ...",
         "  confirmed same symptom: R-0050 (2026-12-07): usv 07 lost link on handoff LOS to satcom ~0340, nav froze "
@@ -183,7 +183,7 @@ def test_exposure_message_carries_confirmed_same_symptom_reports_only(conn):
     assert all(len(line.split(": ", 2)[2]) <= 124 for line in user if line.startswith("  confirmed same symptom"))
     # R-0055 is USV-11's (the reporting hull, not in the list); USV-07's unrelated R-0047 is not sent.
     text = "\n".join(user)
-    hull_lines = "\n".join(user[user.index("Hulls on the same build, with tomorrow's sortie:"):])
+    hull_lines = "\n".join(user[user.index("Hulls on the same build, with tomorrow's mission:"):])
     assert "R-0055" not in hull_lines and "R-0047" not in text
     assert "weigh two things" in client.calls[1]["system"]
     exposed = {h["hull_id"]: h for h in queries.compute_exposed_hulls("R-0060", conn=conn)}

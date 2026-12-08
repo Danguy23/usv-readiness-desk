@@ -23,11 +23,11 @@ import sessions
 from config import DB_PATH, DEFAULT_DECIDER, MODEL, SUBSYSTEMS, TOMORROW, api_key
 
 HEADER = "USV Readiness Desk (notional data)"
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Object view", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Mission board", "Object view", "Data & model", "Evals"]
 PAGE_ICONS = {  # Material Symbols, shipped with Streamlit
     "Review queue": ":material/rate_review:",
     "Exposure view": ":material/crisis_alert:",
-    "Sortie board": ":material/sailing:",
+    "Mission board": ":material/sailing:",
     "Object view": ":material/hub:",
     "Data & model": ":material/database:",
     "Evals": ":material/fact_check:",
@@ -50,12 +50,12 @@ digraph ontology {
         fontname="Helvetica", fontsize=11, penwidth=1];
   edge [color="#4A4A55", fontcolor="#9A9AA6", fontname="Helvetica", fontsize=9, dir=both, arrowtail=none, penwidth=1];
   SoftwareBuild [label="Software Build"];
-  Vessel; FaultReport [label="Fault Report"]; Sortie; HoldDecision [label="Hold Decision"];
+  Vessel; FaultReport [label="Fault Report"]; Mission; HoldDecision [label="Hold Decision"];
   Vessel -> SoftwareBuild [label="runs build"];
   FaultReport -> Vessel [label="about hull"];
   FaultReport -> SoftwareBuild [label="implicates build"];
   FaultReport -> FaultReport [label="same symptom (confirmed)"];
-  Sortie -> Vessel [label="assigned hull"];
+  Mission -> Vessel [label="assigned hull"];
   HoldDecision -> Vessel [label="about hull"];
   HoldDecision -> FaultReport [label="triggered by"];
 }
@@ -390,7 +390,7 @@ def fmt_time(ts):
 
 COLUMN_TYPES = {  # table column -> object type, for clickable id cells
     "Hull": "Vessel", "Assigned hull": "Vessel", "Build": "Software Build", "Report": "Fault Report",
-    "report_id": "Fault Report", "Sortie": "Sortie", "Tomorrow": "Sortie",
+    "report_id": "Fault Report", "Mission": "Mission", "Tomorrow": "Mission",
 }
 
 
@@ -476,7 +476,7 @@ def upper_headers(rows, column_config):
 
 
 def id_table(rows, key, wrap=None, **kwargs):
-    """st.dataframe whose id cells (hull, build, report, sortie columns) open the object in the Object view."""
+    """st.dataframe whose id cells (hull, build, report, mission columns) open the object in the Object view."""
     tkey = vkey(f"tbl:{key}:{st.session_state.get('nav', 0)}")
 
     def on_select():
@@ -733,7 +733,7 @@ def page_exposure(key_ok):
             reason = st.text_input("Reason", key=vkey(f"rh_reason:{rid}"))
             if st.button("Hold reporting hull", key="hold_reporting"):
                 run_action(actions.apply_hold, hull, rid, reason, "Manual", who,
-                           success=lambda o: f"{hull} Held. Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
+                           success=lambda o: f"{hull} Held. Missions uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
                 st.rerun()
 
     st.divider()
@@ -761,9 +761,9 @@ def page_exposure(key_ok):
                 "Own reports (14d)": len(h["own_reports"]),
                 "Same symptom (confirmed)": ", ".join(r["report_id"] for r in h["same_symptom"]),
                 "AI recommendation": [rec_of(exposure, h["hull_id"])] if rec_of(exposure, h["hull_id"]) else [],
-                "Tomorrow": h["sortie_id"] or "no sortie tomorrow",
+                "Tomorrow": h["sortie_id"] or "no mission tomorrow",
                 "Area": h["operating_area"] or "",
-                # Left join: hulls with no sortie have no sea state or priority. Shown blank,
+                # Left join: hulls with no mission have no sea state or priority. Shown blank,
                 # never as NaN, which would turn the whole column into floats (5.0).
                 "Sea state": int_or_blank(h["sea_state"]), "Priority": int_or_blank(h["priority"]),
             }
@@ -793,10 +793,10 @@ def page_exposure(key_ok):
     for h in exposed:
         hid = h["hull_id"]
         with panel("hull", hid):
-            sortie = (f"{h['sortie_id']}, {h['operating_area']}, sea state {h['sea_state']}, priority {h['priority']}"
-                      if h["sortie_id"] else "no sortie tomorrow")
-            st.markdown(f"**{hid}** {badge(h['status'])} · tomorrow: {sortie}")
-            link_row([("Vessel", hid)] + ([("Sortie", h["sortie_id"])] if h["sortie_id"] else []),
+            mission = (f"{h['sortie_id']}, {h['operating_area']}, sea state {h['sea_state']}, priority {h['priority']}"
+                       if h["sortie_id"] else "no mission tomorrow")
+            st.markdown(f"**{hid}** {badge(h['status'])} · tomorrow: {mission}")
+            link_row([("Vessel", hid)] + ([("Mission", h["sortie_id"])] if h["sortie_id"] else []),
                      f"exp_{hid}", prefix="Open:")
             if h["same_symptom"]:
                 st.markdown("Same symptom (confirmed): " + "; ".join(
@@ -955,7 +955,7 @@ def hold_decision_form(hid, rid, rec, who, kinds, prefix, stamp):
              "Your reason (required to override)" if rec else "Reason")
     reason = st.text_area(label, value=ai_reason if hold_rec else "", key=vkey(f"{prefix}reason:{rid}:{hid}:{stamp}"))
     row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
-    held = lambda src: (lambda o: f"{hid} Held ({src}). Sorties uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
+    held = lambda src: (lambda o: f"{hid} Held ({src}). Missions uncovered: {', '.join(o['sorties_uncovered']) or 'none'}.")
     clicked = None
     if rec:
         accept_kind = "apply_hold" if hold_rec else "reject_hold"
@@ -997,7 +997,7 @@ def lift_hold_form(hull_id, who, ctx):
     reason = st.text_input("Reason for lifting", key=vkey(f"lift_reason:{ctx}:{hull_id}"))
     if st.button("Lift hold", key=f"lift:{ctx}:{hull_id}"):
         run_action(actions.lift_hold, hull_id, reason, who,
-                   success=lambda o: f"{hull_id} Ready. Sorties covered again: {', '.join(o['sorties_covered']) or 'none'}.")
+                   success=lambda o: f"{hull_id} Ready. Missions covered again: {', '.join(o['sorties_covered']) or 'none'}.")
         st.rerun()
 
 
@@ -1012,7 +1012,7 @@ def clear_build_form(version, who, ctx):
 
 # ---------------------------------------------------------------- page 3
 
-def page_sortie_board():
+def page_mission_board():
     counts = queries.fleet_status_counts()
     c1, c2 = st.columns(2)
     c1.metric("Ready", counts["Ready"], border=True)
@@ -1033,10 +1033,10 @@ def page_sortie_board():
     )
 
     sorties = queries.sorties_on(TOMORROW)
-    st.subheader(f"Tomorrow's sorties ({TOMORROW})")
+    st.subheader(f"Tomorrow's missions ({TOMORROW})")
     id_table(
         [
-            {"Sortie": s["sortie_id"], "Area": s["operating_area"], "Required class": s["required_class"],
+            {"Mission": s["sortie_id"], "Area": s["operating_area"], "Required class": s["required_class"],
              "Priority (1 = highest)": s["priority"], "Sea state": s["sea_state"],
              "Assigned hull": s["assigned_hull_id"], "Coverage": [s["coverage_status"]]}
             for s in sorties
@@ -1044,17 +1044,17 @@ def page_sortie_board():
         "sorties",
         column_config={"Coverage": pill_column("Coverage", ["Covered", "Uncovered"])},
     )
-    st.caption("Click a hull, build or sortie id to open it in the Object view.")
+    st.caption("Click a hull, build or mission id to open it in the Object view.")
 
     uncovered = [s for s in sorties if s["coverage_status"] == "Uncovered"]
     if uncovered:
-        section("Actions: uncovered sorties")
+        section("Actions: uncovered missions")
     for s in uncovered:
         sid = s["sortie_id"]
-        with panel("sortie", sid):
+        with panel("mission", sid):
             st.markdown(f"**{sid}** {badge('Uncovered')} · {s['operating_area']} · {s['required_class']} · "
                         f"priority {s['priority']} · sea state {s['sea_state']} · held hull {s['assigned_hull_id']}")
-            link_row([("Sortie", sid), ("Vessel", s["assigned_hull_id"])], f"board_{sid}", prefix="Open:")
+            link_row([("Mission", sid), ("Vessel", s["assigned_hull_id"])], f"board_{sid}", prefix="Open:")
             hulls = queries.hull_eligibility(sid)
             eligible = [h["hull_id"] for h in hulls if h["eligible"]]
             if eligible:
@@ -1064,7 +1064,7 @@ def page_sortie_board():
                                success=lambda o: f"{sid} reassigned from {o['previous_hull_id']} to {o['new_hull_id']}. Covered.")
                     st.rerun()
             else:
-                st.warning("No eligible hull, sortie stays uncovered")
+                st.warning("No eligible hull, mission stays uncovered")
                 st.markdown("\n".join(f"- {h['reason']}" for h in hulls))
 
 
@@ -1073,7 +1073,7 @@ def page_sortie_board():
 STATUS_FIELDS = {"status", "coverage_status", "review_status", "outcome"}
 # Search Around graph: the shape says the object type, the colour its status (the status palette).
 TYPE_SHAPES = {"Vessel": ("dot", "ellipse", "●"), "Software Build": ("diamond", "diamond", "◆"),
-               "Fault Report": ("square", "box", "■"), "Sortie": ("triangle", "triangle", "▲"),
+               "Fault Report": ("square", "box", "■"), "Mission": ("triangle", "triangle", "▲"),
                "Hold Decision": ("hexagon", "hexagon", "⬢")}
 GRAPH_BG = "#0A0A0C"   # the graph canvas (the page colour)
 GRAPH_ACCENT = "#A895F9"
@@ -1099,7 +1099,7 @@ PROPERTY_LABELS = {
     "narrative": "Narrative", "subsystem": "Subsystem", "severity": "Severity", "software_cause": "Software cause",
     "rationale": "Rationale", "review_status": "Review status", "implicated_build": "Implicated build",
     "confirmed_at": "Confirmed", "received_at": "Received",
-    "sortie_id": "Sortie", "sortie_date": "Date", "required_class": "Required class",
+    "sortie_id": "Mission", "sortie_date": "Date", "required_class": "Required class",
     "operating_area": "Operating area", "priority": "Priority (1 = highest)", "sea_state": "Sea state",
     "assigned_hull_id": "Assigned hull", "coverage_status": "Coverage",
     "decision_id": "Decision", "outcome": "Outcome", "reason": "Reason", "source": "Source",
@@ -1211,7 +1211,7 @@ def neighborhood_graph(object_type, object_id):
         (("green", "Ready, Confirmed, Covered"), ("orange", "Proposed, Monitor"),
          ("red", "Held, Implicated, Uncovered"), ("gray", "Unreviewed, not implicated"))), unsafe_allow_html=True)
     st.caption("A Search Around-style neighborhood: every object one link away from the selected one (for a "
-               "build, also its hulls' sorties). Click a node, or use the link buttons, to open it.")
+               "build, also its hulls' missions). Click a node, or use the link buttons, to open it.")
 
 
 def ex_type_changed():
@@ -1274,10 +1274,10 @@ def explorer_actions(object_type, object_id):
     available = actions.available_actions(object_type, object_id)
     if not available:
         st.caption("No actions are valid for this object right now.")
-        if object_type == "Sortie":
+        if object_type == "Mission":
             sortie = queries.get_sortie(object_id)
             if sortie["coverage_status"] == "Uncovered":
-                st.warning("No eligible hull, sortie stays uncovered")
+                st.warning("No eligible hull, mission stays uncovered")
                 st.markdown("\n".join(f"- {h['reason']}" for h in queries.hull_eligibility(object_id)))
         return
 
@@ -1307,7 +1307,7 @@ def explorer_actions(object_type, object_id):
                     st.rerun()
         elif a["action"] == "lift_hold":
             with panel("ex-lift", a["hull_id"]):
-                st.markdown(f"**Lift hold** on {a['hull_id']}: back to Ready; its sorties tomorrow are covered again")
+                st.markdown(f"**Lift hold** on {a['hull_id']}: back to Ready; its missions tomorrow are covered again")
                 lift_hold_form(a["hull_id"], who, "ex")
         elif a["action"] == "clear_build":
             with panel("ex-clear", a["version"]):
@@ -1703,8 +1703,8 @@ def main():
         page_review_queue(key_ok)
     elif page == "Exposure view":
         page_exposure(key_ok)
-    elif page == "Sortie board":
-        page_sortie_board()
+    elif page == "Mission board":
+        page_mission_board()
     elif page == "Object view":
         page_object_view()
     elif page == "Data & model":

@@ -286,7 +286,7 @@ def reassign_sortie(sortie_id: str, new_hull_id: str, conn=None) -> dict:
     with _tx(conn) as c:
         sortie = queries.get_sortie(sortie_id, conn=c)
         if sortie is None:
-            raise ActionError(f"Sortie {sortie_id} not found")
+            raise ActionError(f"Mission {sortie_id} not found")
         if queries.get_vessel(new_hull_id, conn=c) is None:
             raise ActionError(f"Hull {new_hull_id} not found")
         check = queries.hull_eligibility_for(sortie_id, new_hull_id, conn=c)
@@ -404,7 +404,7 @@ def available_actions(object_type: str, object_id, conn=None) -> list[dict]:
         elif object_type == "Software Build":
             if _clear_problem(c, object_id, None, DEFAULT_DECIDER) is None:
                 out.append({"action": "clear_build", "label": "Clear build", "version": object_id})
-        elif object_type == "Sortie":
+        elif object_type == "Mission":
             sortie = queries.get_sortie(object_id, conn=c)
             if sortie is None or sortie["coverage_status"] != "Uncovered":
                 return []

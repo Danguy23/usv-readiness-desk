@@ -389,8 +389,8 @@ def pattern_lines(pattern: dict) -> list[str]:
     """The computed confirmed fault pattern as plain data lines."""
     lines = ["Confirmed fault pattern:"]
     for r in pattern["reports"]:
-        where = (f"sortie {r['sortie_id']}, operating area {r['operating_area']}, sea state {r['sea_state']}"
-                 if r["sortie_id"] else "no sortie that day")
+        where = (f"mission {r['sortie_id']}, operating area {r['operating_area']}, sea state {r['sea_state']}"
+                 if r["sortie_id"] else "no mission that day")
         lines.append(f"- {r['report_id']} ({r['role']}), {r['hull_id']}, {r['reported_at'][:10]}, {where}: "
                      f"\"{' '.join(r['symptom'].split())}\"")
     lines.append("Sea states in the pattern: " + (", ".join(str(x) for x in pattern["sea_states"]) or "unknown")
@@ -403,15 +403,15 @@ def exposure_message(exposed: list[dict], pattern: dict | None = None) -> str:
     a person confirmed as the same symptom (id, date, short text). Other own reports are not included."""
     lines = []
     if pattern:
-        lines += pattern_lines(pattern) + ["", "Hulls on the same build, with tomorrow's sortie:"]
+        lines += pattern_lines(pattern) + ["", "Hulls on the same build, with tomorrow's mission:"]
     for h in exposed:
         if h["sortie_id"]:
             lines.append(
-                f"{h['hull_id']}: sortie {h['sortie_id']}, operating area {h['operating_area']},"
+                f"{h['hull_id']}: mission {h['sortie_id']}, operating area {h['operating_area']},"
                 f" sea state {h['sea_state']}"
             )
         else:
-            lines.append(f"{h['hull_id']}: no sortie tomorrow")
+            lines.append(f"{h['hull_id']}: no mission tomorrow")
         for r in h.get("same_symptom", []):
             lines.append(f"  confirmed same symptom: {r['report_id']} ({r['reported_at'][:10]}): {short_text(r['narrative'])}")
     return "\n".join(lines)

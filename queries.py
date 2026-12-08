@@ -342,7 +342,7 @@ def hull_eligibility_for(sortie_id, hull_id, conn=None) -> dict:
     with _conn(conn) as c:
         sortie = get_sortie(sortie_id, conn=c)
         if sortie is None:
-            raise QueryError(f"Sortie {sortie_id} not found")
+            raise QueryError(f"Mission {sortie_id} not found")
         vessel = get_vessel(hull_id, conn=c)
         if vessel is None:
             raise QueryError(f"Hull {hull_id} not found")
@@ -355,7 +355,7 @@ def hull_eligibility(sortie_id, conn=None) -> list[dict]:
     with _conn(conn) as c:
         sortie = get_sortie(sortie_id, conn=c)
         if sortie is None:
-            raise QueryError(f"Sortie {sortie_id} not found")
+            raise QueryError(f"Mission {sortie_id} not found")
         implicated = implicated_builds(conn=c)
         out = []
         for vessel in _rows(c.execute(
@@ -468,7 +468,7 @@ OBJECT_TYPES = {
     "Vessel": ("vessel", "hull_id"),
     "Software Build": ("software_build", "version"),
     "Fault Report": ("fault_report", "report_id"),
-    "Sortie": ("sortie", "sortie_id"),
+    "Mission": ("sortie", "sortie_id"),  # shown as Mission; the table keeps its name
     "Hold Decision": ("hold_decision", "decision_id"),
 }
 
@@ -484,7 +484,7 @@ def object_label(object_type, obj) -> str:
         return f"{obj['version']} · {obj['release_date']}"
     if object_type == "Fault Report":
         return f"{obj['report_id']} · {obj['hull_id']} · {obj['reported_at'].replace('T', ' ')} · {obj['review_status']}"
-    if object_type == "Sortie":
+    if object_type == "Mission":
         return f"{obj['sortie_id']} · {obj['sortie_date']} · {obj['operating_area']} · {obj['coverage_status']}"
     return f"#{obj['decision_id']} · {obj['hull_id']} · {obj['report_id']} · {obj['outcome']}"
 
@@ -530,7 +530,7 @@ def object_links(object_type, object_id, conn=None) -> list[dict]:
             links.append(_link("runs build", "Software Build", obj["build_version"], "runs build", True))
             for (sid,) in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ?"
                                     " ORDER BY sortie_date, sortie_id", (hid,)):
-                links.append(_link("assigned to sortie", "Sortie", sid, "assigned hull", False))
+                links.append(_link("assigned to mission", "Mission", sid, "assigned hull", False))
             for (rid,) in c.execute("SELECT report_id FROM fault_report WHERE hull_id = ?"
                                     " ORDER BY reported_at DESC, report_id DESC", (hid,)):
                 links.append(_link("has fault report", "Fault Report", rid, "about hull", False))
@@ -557,7 +557,7 @@ def object_links(object_type, object_id, conn=None) -> list[dict]:
                     " UNION ALL SELECT report_id, 0 FROM same_symptom_link WHERE related_id = ? AND outcome = 'Confirmed'"
                     " ORDER BY 1", (rid, rid)):
                 links.append(_link("same symptom as", "Fault Report", other, "same symptom", bool(outward)))
-        elif object_type == "Sortie":
+        elif object_type == "Mission":
             links.append(_link("assigned hull", "Vessel", obj["assigned_hull_id"], "assigned hull", True))
         elif object_type == "Hold Decision":
             links.append(_link("about hull", "Vessel", obj["hull_id"], "about hull", True))
@@ -595,5 +595,5 @@ def neighborhood(object_type, object_id, conn=None) -> dict:
             if object_type == "Software Build" and link["type"] == "Vessel":
                 for (sid,) in c.execute("SELECT sortie_id FROM sortie WHERE assigned_hull_id = ?"
                                         " ORDER BY sortie_date, sortie_id", (link["id"],)):
-                    edges.append({"source": add("Sortie", sid, 2), "target": nid, "label": "assigned hull"})
+                    edges.append({"source": add("Mission", sid, 2), "target": nid, "label": "assigned hull"})
         return {"nodes": list(nodes.values()), "edges": edges}

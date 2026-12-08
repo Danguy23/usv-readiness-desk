@@ -176,17 +176,17 @@ def test_exposure_user_message_has_no_own_reports(conn):
     lines = user.splitlines()
     assert lines[:2] == [
         "Confirmed fault pattern:",
-        '- R-0060 (confirmed report), USV-11, 2026-12-11, sortie S-004, operating area Offshore Box A, sea state 5: '
+        '- R-0060 (confirmed report), USV-11, 2026-12-11, mission S-004, operating area Offshore Box A, sea state 5: '
         '"USV-11 2215 nav froze right at comms switchover to satcom, DIW ~8 min in SS5. cycled autonomy stack remote, '
         'recovered. RTB early, hull and thrusters look fine"']
     assert lines[2:5] == ["Sea states in the pattern: 5. Operating areas in the pattern: Offshore Box A.", "",
-                          "Hulls on the same build, with tomorrow's sortie:"]
+                          "Hulls on the same build, with tomorrow's mission:"]
     assert lines[5:] == [
-        "USV-03: sortie S-005, operating area Offshore Box A, sea state 5",
-        "USV-05: sortie S-007, operating area Harbor, sea state 1",
-        "USV-07: no sortie tomorrow",
-        "USV-09: sortie S-006, operating area Offshore Box B, sea state 5",
-        "USV-12: no sortie tomorrow",
+        "USV-03: mission S-005, operating area Offshore Box A, sea state 5",
+        "USV-05: mission S-007, operating area Harbor, sea state 1",
+        "USV-07: no mission tomorrow",
+        "USV-09: mission S-006, operating area Offshore Box B, sea state 5",
+        "USV-12: no mission tomorrow",
     ]
     for rid in ("R-0042", "R-0050"):
         narrative = queries.get_report(rid, conn=conn)["narrative"]

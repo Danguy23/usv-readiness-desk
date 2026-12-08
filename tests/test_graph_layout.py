@@ -71,7 +71,7 @@ def test_ring_grows_only_when_labels_would_collide(conn):
     pos = graph_layout.radial_layout(nb)
     r = max((x * x + y * y) ** 0.5 for x, y in pos.values())
     assert r > graph_layout.MIN_RING and not graph_layout.labels_collide(nb, pos)
-    small = queries.neighborhood("Sortie", "S-005", conn=conn)
+    small = queries.neighborhood("Mission", "S-005", conn=conn)
     assert max((x * x + y * y) ** 0.5 for x, y in graph_layout.radial_layout(small).values()) == graph_layout.MIN_RING
 
 

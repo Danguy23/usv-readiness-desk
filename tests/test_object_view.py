@@ -26,15 +26,15 @@ def test_links_for_each_object_type(conn):
         ("about hull", "Vessel", "USV-11"), ("implicates build", "Software Build", "4.3.0")]
     assert links(conn, "Vessel", "USV-11") == [
         ("runs build", "Software Build", "4.3.0"),
-        ("assigned to sortie", "Sortie", "S-003"), ("assigned to sortie", "Sortie", "S-004")] + [
+        ("assigned to mission", "Mission", "S-003"), ("assigned to mission", "Mission", "S-004")] + [
         ("has fault report", "Fault Report", r) for r in ["R-0060", "R-0055", "R-0054", "R-0037", "R-0036",
                                                           "R-0021", "R-0002"]]
     assert links(conn, "Software Build", "4.3.0") == [
         ("run by hull", "Vessel", h) for h in ["USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"]] + [
         ("implicated by report", "Fault Report", "R-0060")]
     assert links(conn, "Vessel", "USV-03")[:2] == [
-        ("runs build", "Software Build", "4.3.0"), ("assigned to sortie", "Sortie", "S-005")]
-    assert links(conn, "Sortie", "S-005") == [("assigned hull", "Vessel", "USV-03")]
+        ("runs build", "Software Build", "4.3.0"), ("assigned to mission", "Mission", "S-005")]
+    assert links(conn, "Mission", "S-005") == [("assigned hull", "Vessel", "USV-03")]
     d = actions.apply_hold("USV-03", "R-0060", "test", "Manual", conn=conn)
     did = str(d["decision_id"])
     assert links(conn, "Hold Decision", did) == [
@@ -71,12 +71,12 @@ def test_links_unknown_object_raises(conn):
 def test_neighborhood_one_hop_for_a_vessel(conn):
     nb = queries.neighborhood("Vessel", "USV-07", conn=conn)
     assert {(n["type"], n["object_id"], n["hop"]) for n in nb["nodes"]} == {
-        ("Vessel", "USV-07", 0), ("Software Build", "4.3.0", 1), ("Sortie", "S-001", 1), ("Sortie", "S-002", 1),
+        ("Vessel", "USV-07", 0), ("Software Build", "4.3.0", 1), ("Mission", "S-001", 1), ("Mission", "S-002", 1),
         ("Fault Report", "R-0042", 1), ("Fault Report", "R-0047", 1), ("Fault Report", "R-0050", 1)}
-    # Edges follow the schema: Vessel -> Build, Sortie -> Vessel, Fault Report -> Vessel.
+    # Edges follow the schema: Vessel -> Build, Mission -> Vessel, Fault Report -> Vessel.
     assert {(e["source"], e["target"], e["label"]) for e in nb["edges"]} == {
         ("Vessel|USV-07", "Software Build|4.3.0", "runs build"),
-        ("Sortie|S-001", "Vessel|USV-07", "assigned hull"), ("Sortie|S-002", "Vessel|USV-07", "assigned hull"),
+        ("Mission|S-001", "Vessel|USV-07", "assigned hull"), ("Mission|S-002", "Vessel|USV-07", "assigned hull"),
         ("Fault Report|R-0042", "Vessel|USV-07", "about hull"), ("Fault Report|R-0047", "Vessel|USV-07", "about hull"),
         ("Fault Report|R-0050", "Vessel|USV-07", "about hull")}
 
@@ -90,7 +90,7 @@ def test_neighborhood_build_adds_second_hop_to_sorties(conn):
     assert hops[1] == {"USV-03", "USV-05", "USV-07", "USV-09", "USV-11", "USV-12"}
     assert hops[2] == {"S-001", "S-002", "S-003", "S-004", "S-005", "S-006", "S-007"}
     assert len(nb["edges"]) == 13
-    assert ("Sortie|S-005", "Vessel|USV-03") in {(e["source"], e["target"]) for e in nb["edges"]}
+    assert ("Mission|S-005", "Vessel|USV-03") in {(e["source"], e["target"]) for e in nb["edges"]}
 
 
 def test_neighborhood_report_is_one_hop_only(conn):
@@ -154,14 +154,14 @@ def test_build_actions_and_decision_has_none(conn):
 
 
 def test_sortie_actions(conn):
-    assert names(conn, "Sortie", "S-005") == []  # covered
+    assert names(conn, "Mission", "S-005") == []  # covered
     confirm_r0060(conn)
     actions.apply_hold("USV-03", "R-0060", "x", "Manual", conn=conn)
     actions.apply_hold("USV-09", "R-0060", "x", "Manual", conn=conn)
-    reassign = actions.available_actions("Sortie", "S-005", conn=conn)
+    reassign = actions.available_actions("Mission", "S-005", conn=conn)
     assert [(a["action"], a["options"]) for a in reassign] == [("reassign_sortie", ["USV-02"])]
-    assert names(conn, "Sortie", "S-006") == []  # uncovered, but no eligible hull
-    assert names(conn, "Sortie", "S-001") == []  # past sortie
+    assert names(conn, "Mission", "S-006") == []  # uncovered, but no eligible hull
+    assert names(conn, "Mission", "S-001") == []  # past mission
 
 
 def test_availability_matches_what_the_actions_allow(db_path, tmp_path):
@@ -221,7 +221,7 @@ def test_link_navigation_walk(app):
     for target, expected in [("Vessel|USV-11", "Vessel · USV-11"),
                              ("Software Build|4.3.0", "Software Build · 4.3.0"),
                              ("Vessel|USV-03", "Vessel · USV-03"),
-                             ("Sortie|S-005", "Sortie · S-005")]:
+                             ("Mission|S-005", "Mission · S-005")]:
         app.button(key=f"open:link:{target}").click().run()
         assert not app.exception
         assert heading(app) == expected
@@ -258,13 +258,13 @@ def test_actions_render_and_run_from_the_explorer(app):
     assert keys == {"ex_hold:USV-03:R-0060", "ex_release:USV-03:R-0060"}  # no AI recommendation yet
     app.text_area(key="ex_reason:R-0060:USV-03:none").input("Offshore SS5 tomorrow").run()
     app.button(key="ex_hold:USV-03:R-0060").click().run()
-    assert [s.value for s in app.success] == ["USV-03 Held (Manual). Sorties uncovered: S-005."]
+    assert [s.value for s in app.success] == ["USV-03 Held (Manual). Missions uncovered: S-005."]
     assert not [b for b in app.button if b.key and b.key.startswith("ex_")]  # decided: no hold buttons left
     assert [b.key for b in app.button if b.key and b.key.startswith("lift:")] == ["lift:ex:USV-03"]
     assert queries.get_vessel("USV-03")["status"] == "Held"
     assert queries.hold_decisions("R-0060")[0]["decided_by"] == "OPSO (demo)"
 
-    app.button(key="open:link:Sortie|S-005").click().run()
+    app.button(key="open:link:Mission|S-005").click().run()
     assert app.selectbox(key="ex_pick:S-005").options == ["USV-02"]
     app.button(key="ex_reassign:S-005").click().run()
     s = queries.get_sortie("S-005")

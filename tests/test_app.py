@@ -17,7 +17,7 @@ from test_evals import LabelEcho
 from test_queries import confirm_r0060
 from test_related import GOOD3
 
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Object view", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Mission board", "Object view", "Data & model", "Evals"]
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def app(conn, db_path, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
     # Put data behind every table: a proposal, a confirmed report with AI recommendations,
-    # holds, an uncovered sortie, ai_log rows, and an eval run.
+    # holds, an uncovered mission, ai_log rows, and an eval run.
     ai.assess_fault("R-0058", client=FakeClient(GOOD), conn=conn)
     confirm_r0060(conn)
     ai.find_related("R-0060", client=FakeClient(GOOD3), conn=conn)
@@ -54,7 +54,7 @@ def test_exposed_hulls_show_integers_and_blanks(app):
     assert list(table["Hull"]) == ["USV-03", "USV-05", "USV-07", "USV-09", "USV-12"]
     assert list(table["Sea state"]) == ["5", "1", "", "5", ""]
     assert list(table["Priority"]) == ["1", "2", "", "3", ""]
-    assert list(table["Tomorrow"]) == ["S-005", "S-007", "no sortie tomorrow", "S-006", "no sortie tomorrow"]
+    assert list(table["Tomorrow"]) == ["S-005", "S-007", "no mission tomorrow", "S-006", "no mission tomorrow"]
     assert list(table["Same symptom (confirmed)"]) == ["", "", "R-0042", "", ""]
 
 
@@ -80,7 +80,7 @@ def test_no_table_on_any_page_displays_floats(app):
             floats = [c for c in table.columns if table[c].dtype.kind == "f"]
             assert not floats, f"{page}: float columns {floats}"
             assert not table.isna().any().any(), f"{page}: missing values shown as NaN/None"
-    # Review queue inbox and history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
+    # Review queue inbox and history, build reports, exposed hulls, fleet, tomorrow's missions, cleaning stats,
     # row counts, ai_log, eval per-field rates, software-cause confusion, eval results, label notes,
     # Function 3 results.
     assert seen == 14

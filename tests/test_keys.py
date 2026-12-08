@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 import config
 from conftest import ROOT
 
-PAGES = ["Review queue", "Exposure view", "Sortie board", "Object view", "Data & model", "Evals"]
+PAGES = ["Review queue", "Exposure view", "Mission board", "Object view", "Data & model", "Evals"]
 
 
 @pytest.fixture

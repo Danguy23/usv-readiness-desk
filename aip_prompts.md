@@ -24,8 +24,8 @@ Respond with only a JSON object, no other text:
 ## Function 2: Explain exposure
 
 A fault with a software cause was confirmed on a hull running build {version}, which changed: {components_changed}.
-First you get the confirmed fault pattern: the confirmed report and the reports a person has confirmed as the same symptom, each with the conditions it happened in (operating area and sea state of that day's sortie) and the symptom in the report's own words.
-Then the hulls that run the same build, with their sortie tomorrow (operating area and sea state). Under a hull, any of its own reports confirmed as the same symptom are listed.
+First you get the confirmed fault pattern: the confirmed report and the reports a person has confirmed as the same symptom, each with the conditions it happened in (operating area and sea state of that day's mission) and the symptom in the report's own words.
+Then the hulls that run the same build, with their mission tomorrow (operating area and sea state). Under a hull, any of its own reports confirmed as the same symptom are listed.
 For each hull, weigh two things: whether the hull has already shown the fault (its own confirmed reports), and whether tomorrow's mission conditions match the conditions in the pattern. A hull that has shown the fault, or whose mission tomorrow matches the pattern, is a Hold candidate. A hull with neither is a Monitor candidate.
 For each hull, return:
 - recommendation: Hold or Monitor
