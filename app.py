@@ -209,7 +209,7 @@ section[data-testid="stSidebar"] {width: var(--sidebar) !important; min-width: v
 
 /* Laptops and tablets: the sidebar collapses to an icon rail (names stay as tooltips). */
 @media (min-width: 768px) and (max-width: 1439px) {
-  .block-container {padding-left: 1.75rem !important; padding-right: 1.75rem !important;}
+  .block-container {padding-left: 1.25rem !important; padding-right: 1.25rem !important;}
   section[data-testid="stSidebar"] {width: var(--rail) !important; min-width: var(--rail) !important; max-width: var(--rail) !important;}
   [data-testid="stSidebarUserContent"] {padding: 1rem .55rem 0 .55rem !important;}
   .nav-brand {display: none;}
@@ -678,20 +678,21 @@ def page_exposure(key_ok):
             for h in exposed
         ],
         "exposed",
-        # Short headers (full meaning on hover) and fixed widths so all twelve columns fit a 1280 px screen.
-        column_config={"Hull": st.column_config.TextColumn(width=70), "Class": st.column_config.TextColumn(width=74),
-                       "Detachment": st.column_config.TextColumn(width=106),
-                       "Status": pill_column("Status", ["Ready", "Held"], width=84),
+        # Short headers (full meaning on hover) and widths that fit each capitalised header: all twelve columns
+        # fit a 1280 px screen (they sum to 1172 px) and stretch on wider ones.
+        column_config={"Hull": st.column_config.TextColumn(width=62), "Class": st.column_config.TextColumn(width=70),
+                       "Detachment": st.column_config.TextColumn(width=110),
+                       "Status": pill_column("Status", ["Ready", "Held"], width=78),
                        "Comms dropouts (7d)": st.column_config.NumberColumn(
-                           "Dropouts 7d", help="Comms dropouts in the last 7 days", width=104),
+                           "Dropouts 7d", help="Comms dropouts in the last 7 days", width=112),
                        "Own reports (14d)": st.column_config.NumberColumn(
-                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one", width=104),
+                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one", width=112),
                        "Same symptom (confirmed)": st.column_config.TextColumn(
-                           "Same symptom", help="The hull's reports a person confirmed as the same symptom", width=118),
-                       "AI recommendation": pill_column("AI rec.", ["Hold", "Monitor"], width=86,
+                           "Same symptom", help="The hull's reports a person confirmed as the same symptom", width=134),
+                       "AI recommendation": pill_column("AI rec.", ["Hold", "Monitor"], width=80,
                                                         help="AI recommendation: Hold or Monitor"),
-                       "Tomorrow": st.column_config.TextColumn(width=138), "Area": st.column_config.TextColumn(width=110),
-                       "Sea state": st.column_config.TextColumn(width=86), "Priority": st.column_config.TextColumn(width=76)},
+                       "Tomorrow": st.column_config.TextColumn(width=138), "Area": st.column_config.TextColumn(width=108),
+                       "Sea state": st.column_config.TextColumn(width=88), "Priority": st.column_config.TextColumn(width=80)},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
     st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Only the ones a person "
@@ -775,11 +776,12 @@ def related_panel(rid, report, build, key_ok, who):
             for r in candidates
         ],
         "build_reports",
-        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"]),
-                       "Report": st.column_config.TextColumn(width=78), "Hull": st.column_config.TextColumn(width=72),
-                       "Time": st.column_config.TextColumn(width=140),
-                       "Reviewed as": st.column_config.TextColumn(width=190),
-                       "AI: same symptom": st.column_config.TextColumn(width=230)},
+        # widths sum to 1114 px: every column fits a 1280 px screen and stretches on wider ones
+        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"], width=110),
+                       "Report": st.column_config.TextColumn(width=72), "Hull": st.column_config.TextColumn(width=66),
+                       "Time": st.column_config.TextColumn(width=136), "Narrative": st.column_config.TextColumn(width=330),
+                       "Reviewed as": st.column_config.TextColumn(width=180),
+                       "AI: same symptom": st.column_config.TextColumn(width=220)},
     )
     st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
@@ -1248,7 +1250,8 @@ def page_data_model():
     stats = [{"Stat": r["stat"], "Value": r["value"], "Detail": r["detail"] or ""} for r in queries.cleaning_stats()]
     with settings_section("Cleaning stats", "What the pipeline did to the raw reports before storing them.", "cleaning"):
         st.dataframe(stats, hide_index=True, **table_kwargs(stats, column_config={
-            "Stat": st.column_config.TextColumn(width=200), "Value": st.column_config.NumberColumn(width=80)}))
+            "Stat": st.column_config.TextColumn(width=190), "Value": st.column_config.NumberColumn(width=80),
+            "Detail": st.column_config.TextColumn(width=420)}))
     counts = [{"Table": t, "Rows": n} for t, n in queries.table_counts().items()]
     with settings_section("Object tables", "Rows in each object table and in the link table.", "tables"):
         st.dataframe(counts, hide_index=True, **table_kwargs(counts))
