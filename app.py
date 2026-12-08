@@ -69,20 +69,21 @@ PILL_HEX = {"green": "#58A57A", "red": "#C96B6B", "orange": "#C9A04E", "blue": "
 
 STYLE = """
 <style>
-.block-container {padding-top: 2.2rem; padding-bottom: 2rem; max-width: 1560px;}
+/* Wide layout: content fills a laptop or desktop screen, capped on very wide ones. */
+.block-container {padding: 1.6rem 2.25rem 2.5rem 2.25rem !important; max-width: 1760px;}
 h1 {letter-spacing: .01em; padding-bottom: .1rem;}
 h2 {color: #AEB5BD; padding-top: .2rem;}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {font-size: .78rem;}
 div[data-testid="stVerticalBlock"] {gap: .55rem;}
-.section-h {font-size: .7rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #9AA3AD;
+.section-h {font-size: .76rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #9AA3AD;
             border-bottom: 1px solid #34383E; padding: 0 0 4px; margin: 10px 0 4px;}
-table.props {width: 100%; border-collapse: collapse; font-size: .82rem; margin: 0 0 .4rem 0; border: none;}
-table.props th, table.props td {border: none; border-bottom: 1px solid #2C3035; padding: 3px 8px; vertical-align: top;}
+table.props {width: 100%; border-collapse: collapse; font-size: .93rem; margin: 0 0 .4rem 0; border: none;}
+table.props th, table.props td {border: none; border-bottom: 1px solid #2C3035; padding: 4px 10px; vertical-align: top;}
 table.props th {text-align: left; font-weight: 500; color: #9AA3AD; width: 30%; white-space: nowrap;
                 background: #212428;}
 table.props td {color: #D5D8DC; word-break: break-word;}
 table.props tr:last-child th, table.props tr:last-child td {border-bottom: none;}
-.pill {display: inline-block; padding: 0 .55em; border-radius: 999px; font-size: .74rem; font-weight: 600;
+.pill {display: inline-block; padding: 0 .6em; border-radius: 999px; font-size: .82rem; font-weight: 600;
        line-height: 1.55; border: 1px solid; white-space: nowrap;}
 .pill-green {color: #8FD0A9; background: rgba(88,165,122,.16); border-color: rgba(88,165,122,.5);}
 .pill-red {color: #E39A9A; background: rgba(201,107,107,.16); border-color: rgba(201,107,107,.5);}
@@ -111,9 +112,14 @@ section[data-testid="stSidebar"] {width: 72px !important; min-width: 72px !impor
 .rail-model {font-size: .62rem; line-height: 1.25; color: #8B9096; text-align: center; word-break: break-all;
     padding: 0 4px;}
 .link-prefix {font-size: .78rem; color: #9AA3AD; padding-top: .35rem; white-space: nowrap;}
-button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .15rem; min-height: 1.6rem;
-                                             font-size: .82rem;}
+button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .3rem; min-height: 1.8rem;
+                                             font-size: .93rem;}
 button[data-testid="stBaseButton-tertiary"]:hover {color: #A9C6E2; text-decoration: underline;}
+button[data-testid="stBaseButton-tertiary"] p {font-size: inherit;}
+/* Phones: less padding. */
+@media (max-width: 640px) {
+  .block-container {padding: 1rem .9rem 2rem .9rem !important;}
+}
 </style>
 """
 
