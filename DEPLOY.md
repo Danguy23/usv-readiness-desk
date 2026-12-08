@@ -89,7 +89,7 @@ Either way works; the Blueprint is less typing.
 - **Blueprint:** in the Render Dashboard, **New → Blueprint**, connect the GitHub repo, pick branch `main`. Render reads `render.yaml`, lists the `usv-readiness-desk` web service, and creates it on **Apply** (Deploy Blueprint). Later edits to `render.yaml` on `main` are applied on the next sync.
 - **Web Service:** **New → Web Service**, connect the repo, then set Language **Python 3**, Branch `main`, Build Command and Start Command as in the table, Instance Type **Starter**, and under **Environment Variables** add `PYTHON_VERSION` = `3.13.18` and `DEMO_MODE` = `true`. Settings made this way live in the Dashboard, not in `render.yaml`.
 
-The first build takes a few minutes. When the log shows the app listening, open the `https://<service>.onrender.com` URL Render shows at the top of the service page and check it as in step 7 above.
+The first build takes a few minutes. When the log shows the app listening, open the service URL Render shows at the top of the service page (once the custom domain below is set up, <https://usv.danielhansoljones.com>) and check it as in step 7 above.
 
 Live AI on Render is optional and set only in the Dashboard (**Environment**), never in `render.yaml`: add `ANTHROPIC_API_KEY` and `ACCESS_PASSWORD` as environment variables. Demo mode stays on; the lock icon in the rail unlocks live calls for one browser session, as on Community Cloud.
 

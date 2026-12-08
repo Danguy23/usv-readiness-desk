@@ -311,3 +311,9 @@ The audit gained three checks for this round: values that overflow their input (
 - Data & model: the AI log (eight columns) overflowed a settings-style right column at every width. It now spans the full width under its title and description, with fixed column widths. Its detail column (raw replies, up to 2000 characters) stays one line, as before.
 - Phones: the report picker's "id · time · hull · status" overflowed by 23 px; pickers use 0.8rem text on phones and the side padding is 0.75rem. The page title sat under Streamlit's top bar (the » button); the page starts 3.25rem down.
 - Icon rail: a stray rule above the first group; the first group label draws none.
+
+## 11. Batch B (on main, after the restyle merge)
+
+### 0. Housekeeping
+- Links: the README's live demo link was already https://usv.danielhansoljones.com; no doc linked a streamlit.app address. DEPLOY.md's Render check step no longer names an onrender.com URL (it says to open the service URL Render shows, then the custom domain); onrender.com stays only in the custom-domain steps, where it is the CNAME target.
+- Model name at the bottom of the sidebar: headless Chromium at 1920x1080 drew it whole, but a 1920x1080 screen at 150 % scaling is a 1280x720 viewport, where the sidebar is the 64 px icon rail and the name broke mid-word ("sonnet-" / "5-5"). The rail now shows family and version on two lines ("sonnet" / "5.5"), the full sidebar shows "claude-sonnet-5-5" on one line (no breaking), the block sits 18 px from the bottom with more line height, and the full name stays in the tooltip.

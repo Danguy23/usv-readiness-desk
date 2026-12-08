@@ -201,10 +201,10 @@ section[data-testid="stSidebar"] {width: var(--sidebar) !important; min-width: v
 .st-key-rail button[data-testid="stBaseButton-primary"] {background: var(--nav-active) !important;
   color: var(--nav-active-text) !important;}
 .st-key-rail button[data-testid="stBaseButton-primary"] span {color: var(--accent);}
-.st-key-rail_bottom {position: fixed; bottom: 14px; left: 0; width: var(--sidebar); padding: 0 .75rem; gap: .2rem;}
+.st-key-rail_bottom {position: fixed; bottom: 18px; left: 0; width: var(--sidebar); padding: 0 .75rem; gap: .2rem;}
 .st-key-reset button::after {content: "Reset demo";}
-.rail-model {font-family: var(--mono); font-size: .64rem; line-height: 1.3; color: var(--faint); padding: .35rem .6rem 0;
-  word-break: break-all; border-top: 1px solid var(--border); margin-top: .35rem;}
+.rail-model {font-family: var(--mono); font-size: .66rem; line-height: 1.45; color: var(--faint); padding: .45rem .6rem .1rem;
+  white-space: nowrap; overflow: visible; border-top: 1px solid var(--border); margin-top: .35rem;}
 .rail-model .short {display: none;}
 
 /* Laptops and tablets: the sidebar collapses to an icon rail (names stay as tooltips). */
@@ -1466,7 +1466,10 @@ def icon_rail():
                 flash("success", "Demo reset to the start state.")
                 st.rerun()
             live_ai_control()
-            short = MODEL.replace("claude-", "", 1)
+            # The icon rail is 64 px wide: there the name shows as family and version on two lines
+            # ("sonnet" / "5.5") instead of breaking mid-word.
+            family, _, version = MODEL.removeprefix("claude-").partition("-")
+            short = f"{html.escape(family)}<br>{html.escape(version.replace('-', '.'))}"
             st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'><span class='full'>{MODEL}</span>"
                         f"<span class='short'>{short}</span></div>", unsafe_allow_html=True)
     return page
