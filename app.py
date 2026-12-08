@@ -542,10 +542,43 @@ def inbox_pick(key, ids):
             return
 
 
+RECEIVE_LABEL = "Receive new report (simulated trigger)"
+
+
+def receive_control():
+    """Stands in for an automated trigger on new reports: the next report arrives at scenario time and
+    Function 1 runs on it at once (recorded response in the demo). Shown while a report is waiting."""
+    waiting = queries.incoming_reports()
+    if not waiting:
+        return
+    with panel("receive"):
+        if st.button(RECEIVE_LABEL, key="receive", type="primary", icon=":material/move_to_inbox:"):
+            with st.spinner("Receiving the report and running Function 1..."):
+                try:
+                    out = ai.receive_new_report(client=ai_client())
+                except (actions.ActionError, queries.QueryError) as e:
+                    flash("error", str(e))
+                else:
+                    rid, p = out["report_id"], out["proposal"]
+                    st.session_state["inbox_selected"] = rid
+                    if p:
+                        flash("success", f"{rid} received at {fmt_time(out['received_at'])}. Function 1 ran on arrival "
+                                         f"and proposed {p['subsystem']} / {p['severity']} / "
+                                         f"{'software' if p['software_cause'] else 'not software'}. Review it, then Confirm.")
+                    else:
+                        flash("warning", f"{rid} received at {fmt_time(out['received_at'])}, but Function 1 did not "
+                                         f"run: {out['error']}. Assess it with AI or by hand.")
+            st.rerun()
+        st.caption(f"Simulates an automated trigger on new reports: the next report arrives at scenario time and "
+                   f"Function 1 assesses it at once, staging a Proposed assessment for a person to confirm. "
+                   f"{len(waiting)} report{'s' * (len(waiting) != 1)} waiting.")
+
+
 def inbox_panel():
     """Workshop-style inbox: status filter with counts, hull filter, reports newest first with a short
     preview. Returns the selected report id, or None when nothing matches the filters."""
     section("Inbox")
+    receive_control()
     hull = st.selectbox("Hull", ["All hulls"] + [v["hull_id"] for v in queries.fleet()], key=vkey("inbox_hull"))
     hull_id = None if hull == "All hulls" else hull
     counts = queries.status_counts(hull_id)
@@ -598,7 +631,8 @@ def review_panel(rid, key_ok):
         ("Time", fmt_time(report["reported_at"])),
         ("Hull", f"{report['hull_id']} (filed as “{report['hull_raw']}”)"),
         ("Reporter", report["reporter_role"]),
-    ])
+    ] + ([("Received", f"{fmt_time(report['received_at'])} (new report; Function 1 ran on arrival)")]
+         if report["received_at"] else []))
     link_row([("Fault Report", rid), ("Vessel", report["hull_id"]),
               ("Software Build", vessel["build_version"])], "queue", prefix="Open:")
     st.markdown("**Narrative**")
@@ -1064,7 +1098,7 @@ PROPERTY_LABELS = {
     "report_id": "Report", "reported_at": "Reported", "hull_raw": "Hull as filed", "reporter_role": "Reporter",
     "narrative": "Narrative", "subsystem": "Subsystem", "severity": "Severity", "software_cause": "Software cause",
     "rationale": "Rationale", "review_status": "Review status", "implicated_build": "Implicated build",
-    "confirmed_at": "Confirmed",
+    "confirmed_at": "Confirmed", "received_at": "Received",
     "sortie_id": "Sortie", "sortie_date": "Date", "required_class": "Required class",
     "operating_area": "Operating area", "priority": "Priority (1 = highest)", "sea_state": "Sea state",
     "assigned_hull_id": "Assigned hull", "coverage_status": "Coverage",
@@ -1072,14 +1106,14 @@ PROPERTY_LABELS = {
     "decided_by": "Decided by", "decided_at": "Decided", "lifted_at": "Lifted", "lifted_by": "Lifted by",
     "lift_reason": "Lift reason",
 }
-TIME_FIELDS = {"reported_at", "confirmed_at", "decided_at", "lifted_at", "cleared_at"}
+TIME_FIELDS = {"reported_at", "confirmed_at", "decided_at", "lifted_at", "cleared_at", "received_at"}
 
 
 def property_panel(object_type, obj):
     """Properties with readable labels. The raw AI proposal JSON sits in an expander below."""
     pairs = []
     for key, value in obj.items():
-        if key == "proposal_json":
+        if key == "proposal_json" or (key == "received_at" and value is None):  # Received: only reports that arrived
             continue
         if key == "status" and object_type == "Software Build" and value is None:
             value = "Not implicated"

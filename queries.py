@@ -66,6 +66,12 @@ def review_queue(limit=20, conn=None) -> list[dict]:
 REVIEW_STATUSES = ("Unreviewed", "Proposed", "Confirmed")
 
 
+def incoming_reports(conn=None) -> list[dict]:
+    """Reports filed but not yet received by the desk, oldest first (the next to arrive is first)."""
+    with _conn(conn) as c:
+        return _rows(c.execute("SELECT * FROM incoming_report ORDER BY reported_at, report_id"))
+
+
 def inbox(statuses=REVIEW_STATUSES, hull_id=None, conn=None) -> list[dict]:
     """Every received report with one of `statuses` (and on `hull_id`, if given), newest first."""
     statuses = tuple(statuses) or REVIEW_STATUSES

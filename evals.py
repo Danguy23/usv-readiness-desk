@@ -294,6 +294,17 @@ def related_labels(report_id=RELATED_REPORT, conn=None, seeds_path=SEEDS_PATH) -
     return build, cands
 
 
+def with_incoming(c):
+    """An in-memory copy of the db with every incoming report received. Evals look at the whole dataset;
+    the copy keeps them from changing the review queue (R-0060 arrives only with Receive new report)."""
+    import actions
+    scratch = connect(":memory:")
+    c.backup(scratch)
+    while queries.incoming_reports(conn=scratch):
+        actions.receive_report(conn=scratch)
+    return scratch
+
+
 def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=None, out=print,
                       progress=None, seeds_path=SEEDS_PATH) -> dict:
     """Call Function 3 `iterations` times on the report's candidate set; score precision and recall
@@ -302,7 +313,8 @@ def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=
     c = connect() if own else conn
     try:
         pipeline.ensure_eval_tables(c)
-        build, cands = related_labels(report_id, conn=c, seeds_path=seeds_path)
+        data = c if queries.get_report(report_id, conn=c) else with_incoming(c)
+        build, cands = related_labels(report_id, conn=data, seeds_path=seeds_path)
         client = client or ai.get_client()
         started_at = datetime.now().isoformat(timespec="seconds")
         rows = []
@@ -311,7 +323,7 @@ def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=
         for n in range(1, iterations + 1):
             error, proposed = None, set()
             try:
-                proposed = set(ai.propose_related(report_id, build_version=build, client=client, conn=c)["related"])
+                proposed = set(ai.propose_related(report_id, build_version=build, client=client, conn=data)["related"])
             except ai.AIError as e:
                 error = str(e)
             for r in cands:

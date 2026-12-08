@@ -2,7 +2,8 @@
 
 Runs the reachable AI steps of the scripted demo and the Object view walk against live Claude on a
 scratch db, capturing each exact request and reply:
-- Function 1 (assess fault) for every report in the start-state review queue;
+- Function 1 (assess fault) on R-0060 as it arrives (Receive new report), then on every other report in
+  the start-state review queue (Assess with AI);
 - Function 2 (explain exposure) on R-0060 before any link is confirmed, and after the links Function 3
   proposed are confirmed;
 - Function 3 (find related reports) on R-0060.
@@ -40,8 +41,14 @@ def main():
             captured.append({"function": function, "report_id": report_id, "case": case, **r})
         return result
 
+    arrived = capture("assess_fault", "R-0060", "Receive new report: Function 1 on arrival",
+                      lambda: ai.receive_new_report(client=rec, conn=c))
+    if arrived["error"]:
+        sys.exit(f"Function 1 failed on arrival: {arrived['error']}. Re-run.")
     for r in queries.review_queue(conn=c):
         rid = r["report_id"]
+        if rid == arrived["report_id"]:
+            continue
         capture("assess_fault", rid, "Review queue / Object view: Assess with AI",
                 lambda: ai.assess_fault(rid, client=rec, conn=c))
     proposal = json.loads(queries.get_report("R-0060", conn=c)["proposal_json"])

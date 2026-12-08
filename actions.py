@@ -85,6 +85,24 @@ def _decider_problem(decided_by):
     return None
 
 
+def receive_report(conn=None) -> dict:
+    """A new report arrives: the oldest incoming report moves into the review queue as Unreviewed, stamped
+    with the scenario time it was received. Stands in for a feed of new reports (see ai.receive_new_report,
+    which then runs Function 1 on it, as an automated trigger would)."""
+    with _tx(conn) as c:
+        incoming = queries.incoming_reports(conn=c)
+        if not incoming:
+            raise ActionError("No new report is waiting")
+        r = incoming[0]
+        c.execute(
+            "INSERT INTO fault_report (report_id, reported_at, hull_raw, hull_id, reporter_role, narrative, received_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (r["report_id"], r["reported_at"], r["hull_raw"], r["hull_id"], r["reporter_role"], r["narrative"], _now(c)),
+        )
+        c.execute("DELETE FROM incoming_report WHERE report_id = ?", (r["report_id"],))
+        return {"report_id": r["report_id"], "received_at": _now(c)}
+
+
 def stage_ai_proposal(report_id: str, proposal: dict, conn=None) -> dict:
     """Stage the AI's assessment on a report for human review (status Proposed). The only way an AI
     assessment reaches an object: ai.py calls this action and never writes object tables itself.

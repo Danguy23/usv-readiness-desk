@@ -348,6 +348,18 @@ def propose_assessment(report_id: str, client=None, conn=None) -> dict:
     return {k: obj[k] for k in ("subsystem", "severity", "software_cause", "rationale")}
 
 
+def receive_new_report(client=None, conn=None) -> dict:
+    """Simulated automated trigger on new reports: the next incoming report arrives (actions.receive_report)
+    and Function 1 runs on it at once, staging its assessment as Proposed through stage_ai_proposal. A person
+    still confirms. If the model call fails, the report stays Unreviewed for a manual Assess."""
+    received = actions.receive_report(conn=conn)
+    try:
+        proposal = assess_fault(received["report_id"], client=client, conn=conn)
+        return {**received, "proposal": proposal, "error": None}
+    except AIError as e:
+        return {**received, "proposal": None, "error": str(e)}
+
+
 def assess_fault(report_id: str, client=None, conn=None) -> dict:
     """Ask the model for an assessment and stage it as a proposal through actions.stage_ai_proposal
     (status Proposed). Never confirms, and never writes object tables itself."""

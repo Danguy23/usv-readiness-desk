@@ -8,7 +8,7 @@ import os
 import re
 from datetime import datetime, timedelta
 
-from config import DB_PATH, DEDUP_MINUTES, REVIEW_HISTORY, SUBSYSTEMS, connect
+from config import DB_PATH, DEDUP_MINUTES, INCOMING_REPORTS, REVIEW_HISTORY, SUBSYSTEMS, connect
 
 # Child-first, so foreign keys never block a drop.
 DROP_ORDER = [
@@ -21,6 +21,7 @@ DROP_ORDER = [
     "exposure_run",
     "ai_log",
     "cleaning_stat",
+    "incoming_report",
     "sortie",
     "fault_report",
     "vessel",
@@ -63,7 +64,16 @@ CREATE TABLE fault_report (
                      CHECK (review_status IN ('Unreviewed', 'Proposed', 'Confirmed')),
     implicated_build TEXT REFERENCES software_build(version),
     proposal_json    TEXT,
-    confirmed_at     TEXT
+    confirmed_at     TEXT,
+    received_at      TEXT  -- set when the report arrived during the scenario (Receive new report), else NULL
+);
+CREATE TABLE incoming_report (  -- filed but not yet received by the desk (config.INCOMING_REPORTS)
+    report_id        TEXT PRIMARY KEY,
+    reported_at      TEXT NOT NULL,
+    hull_raw         TEXT NOT NULL,
+    hull_id          TEXT NOT NULL REFERENCES vessel(hull_id),
+    reporter_role    TEXT NOT NULL,
+    narrative        TEXT NOT NULL
 );
 CREATE TABLE sortie (
     sortie_id        TEXT PRIMARY KEY,
@@ -350,6 +360,7 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
     builds, vessels, sorties, reports, stats = _load_inputs(data_dir)
     history = _load_review_history(data_dir, reports)
     stats["reports_prereviewed"] = len(history)
+    incoming = sorted(r["report_id"] for r in reports if r["report_id"] in INCOMING_REPORTS)
 
     conn = connect(db_path)
     conn.isolation_level = None  # explicit transaction below
@@ -376,14 +387,16 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
                 for v in vessels
             ],
         )
-        conn.executemany(
-            "INSERT INTO fault_report (report_id, reported_at, hull_raw, hull_id, reporter_role, narrative)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            [
-                (r["report_id"], r["reported_at"], r["hull_raw"], r["hull_id"], r["reporter_role"], r["narrative"])
-                for r in sorted(reports, key=lambda r: r["report_id"])
-            ],
-        )
+        for table, keep in (("fault_report", lambda rid: rid not in INCOMING_REPORTS),
+                            ("incoming_report", lambda rid: rid in INCOMING_REPORTS)):
+            conn.executemany(
+                f"INSERT INTO {table} (report_id, reported_at, hull_raw, hull_id, reporter_role, narrative)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (r["report_id"], r["reported_at"], r["hull_raw"], r["hull_id"], r["reporter_role"], r["narrative"])
+                    for r in sorted(reports, key=lambda r: r["report_id"]) if keep(r["report_id"])
+                ],
+            )
         conn.executemany(
             "INSERT INTO sortie VALUES (?, ?, ?, ?, ?, ?, ?, 'Covered')",
             [
@@ -408,6 +421,8 @@ def build_db(db_path=DB_PATH, data_dir=".") -> dict:
                 ("unknown_hulls", stats["unknown_hulls"], None),
                 ("reports_prereviewed", stats["reports_prereviewed"],
                  "Confirmed before the scenario starts (review_history.csv)"),
+                ("reports_incoming", len(incoming), ", ".join(incoming) + " (arrives with Receive new report)"
+                 if incoming else None),
             ],
         )
         bad_links = conn.execute("PRAGMA foreign_key_check").fetchall()

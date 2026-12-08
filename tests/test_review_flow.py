@@ -58,7 +58,9 @@ def test_selecting_a_report_shows_it_and_reset_starts_over(app):
     assert json.loads(app.dataframe[0].proto.selection_default)["selection"]["rows"] == [1]
     app.sidebar.button(key="reset").click().run()
     assert not app.exception
-    assert app.subheader[0].value == "R-0060 · Unreviewed"
+    # The start state: R-0060 has not arrived yet, so the newest open report is R-0058.
+    assert app.subheader[0].value == "R-0058 · Unreviewed"
+    assert app.button(key="receive").label == "Receive new report (simulated trigger)"
     assert status_filter(app).key == "inbox_status~1"
 
 

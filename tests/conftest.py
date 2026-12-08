@@ -12,10 +12,23 @@ import pipeline  # noqa: E402
 
 
 @pytest.fixture
-def db_path(tmp_path):
+def fresh_db_path(tmp_path):
+    """The start state exactly as built: R-0060 not yet received (it arrives with Receive new report)."""
     path = str(tmp_path / "ontology.db")
     pipeline.build_db(db_path=path, data_dir=ROOT)
     return path
+
+
+@pytest.fixture
+def db_path(fresh_db_path):
+    """The start state with the incoming report received (R-0060 Unreviewed in the queue), as most tests
+    and the scripted demo need it. Receiving stamps received_at; nothing else differs from the files."""
+    import actions
+    c = config.connect(fresh_db_path)
+    while c.execute("SELECT 1 FROM incoming_report").fetchone():
+        actions.receive_report(conn=c)
+    c.close()
+    return fresh_db_path
 
 
 @pytest.fixture

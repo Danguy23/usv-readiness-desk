@@ -45,16 +45,19 @@ def test_dedup_removes_exactly_four_and_keeps_week_apart_pair():
     assert {"R-0006", "R-0016", "R-0019", "R-0058"} <= kept_ids
 
 
-def test_stats_and_row_counts(db_path):
-    stats = pipeline.build_db(db_path=db_path, data_dir=ROOT)
+def test_stats_and_row_counts(fresh_db_path):
+    stats = pipeline.build_db(db_path=fresh_db_path, data_dir=ROOT)
     assert (stats["reports_read"], stats["spellings_normalized"], stats["duplicates_removed"],
             stats["reports_kept"], stats["unknown_hulls"]) == (61, 34, 4, 57, 0)
-    conn = config.connect(db_path)
+    conn = config.connect(fresh_db_path)
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-              for t in ["vessel", "software_build", "fault_report", "sortie", "hold_decision"]}
-    assert counts == {"vessel": 12, "software_build": 4, "fault_report": 57, "sortie": 12, "hold_decision": 0}
+              for t in ["vessel", "software_build", "fault_report", "incoming_report", "sortie", "hold_decision"]}
+    # R-0060 is kept but not yet received: it waits in incoming_report until Receive new report.
+    assert counts == {"vessel": 12, "software_build": 4, "fault_report": 56, "incoming_report": 1, "sortie": 12,
+                      "hold_decision": 0}
     stored = {r["stat"]: (r["value"], r["detail"]) for r in conn.execute("SELECT * FROM cleaning_stat")}
     assert stored["duplicates_removed"] == (4, "R-0007, R-0017, R-0020, R-0059")
+    assert stored["reports_incoming"] == (1, "R-0060 (arrives with Receive new report)")
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     conn.close()
 
@@ -79,7 +82,8 @@ def test_unknown_hull_fails_build(tmp_path):
         pipeline.build_db(db_path=str(tmp_path / "x.db"), data_dir=str(data))
 
 
-def test_rebuild_is_deterministic_and_keeps_eval_rows(db_path):
+def test_rebuild_is_deterministic_and_keeps_eval_rows(fresh_db_path):
+    db_path = fresh_db_path
     conn = sqlite3.connect(db_path)
     before = list(conn.iterdump())
     conn.execute(
@@ -107,8 +111,8 @@ def test_rebuild_is_deterministic_and_keeps_eval_rows(db_path):
                 and "scenario_clock" not in line]  # the clock restarts on every build
 
     assert object_lines(after) == object_lines(before)
-    # 4 builds + 12 vessels + 57 reports + 12 sorties + 6 cleaning stats
-    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 91
+    # 4 builds + 12 vessels + 56 reports + 1 incoming report + 12 sorties + 7 cleaning stats
+    assert sum(line.startswith("INSERT") for line in object_lines(before)) == 92  # with the reports_incoming stat
 
 
 def test_foreign_keys_enforced(conn):

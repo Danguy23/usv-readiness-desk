@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import actions
 import config
 import queries
 import sessions
@@ -23,7 +24,17 @@ def session(**kw):
     return at
 
 
+def receive_r0060(at):
+    """R-0060 arrives in this session's copy (the receive action alone, without Function 1)."""
+    c = config.connect(at.session_state["_session_db"])
+    actions.receive_report(conn=c)
+    c.close()
+    at.session_state["inbox_selected"] = "R-0060"  # as the Receive button does
+    at.run()
+
+
 def confirm_r0060(at):
+    receive_r0060(at)
     k = "R-0060:Unreviewed:"
     at.selectbox(key=f"subsystem:{k}").set_value("Autonomy")
     at.selectbox(key=f"severity:{k}").set_value(3)
@@ -46,9 +57,12 @@ def test_two_sessions_do_not_see_each_others_actions(hosted, tmp_path):
     path_a, path_b = a.session_state["_session_db"], b.session_state["_session_db"]
     assert path_a != path_b and os.path.exists(path_a) and os.path.exists(path_b)
     confirm_r0060(a)
-    assert status(path_a) == "Confirmed" and status(path_b) == "Unreviewed"
+    assert status(path_a) == "Confirmed"
+    c = config.connect(path_b)
+    assert [r["report_id"] for r in queries.incoming_reports(conn=c)] == ["R-0060"]  # b: not even received
+    c.close()
     b.run()
-    assert b.subheader[0].value == "R-0060 · Unreviewed"  # b still sees the start state
+    assert b.subheader[0].value == "R-0058 · Unreviewed"  # b still sees the start state
     assert not os.path.exists(tmp_path / "local-ontology.db")  # the local db is never used
 
 
@@ -64,7 +78,9 @@ def test_reset_recopies_only_this_session_and_restarts_its_clock(hosted):
     c.close()
     a.sidebar.button(key="reset").click().run()
     assert a.session_state["_session_db"] == path_a  # same file, recopied
-    assert status(path_a) == "Unreviewed"
+    c = config.connect(path_a)
+    assert [r["report_id"] for r in queries.incoming_reports(conn=c)] == ["R-0060"]  # waiting again
+    c.close()
     c = config.connect(path_a)
     assert queries.scenario_now(conn=c).startswith("2026-12-12T19:0")
     c.close()
