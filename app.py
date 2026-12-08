@@ -286,7 +286,28 @@ def link_row(items, ctx, prefix=None):
             link_button(item[0], item[1], ctx, item[2] if len(item) > 2 else None)
 
 
-def id_table(rows, key, **kwargs):
+ROW_H = 35       # table row height at the 16 px base font (14 px table text)
+WRAP_ROW_H = 66  # rows that wrap long text (three lines); Streamlit wraps cell text only above 4rem (64 px)
+LONG_TEXT = ("Narrative", "Label note (labels_draft.csv)")
+
+
+def table_kwargs(rows, wrap=None, **kwargs):
+    """Row height and height for a table: rows wrap when a long-text column is present (or wrap=True),
+    so narratives are read in full instead of cut off; the long-text column gets the most room."""
+    wrap = any(c in rows[0] for c in LONG_TEXT) if wrap is None and rows else bool(wrap)
+    row_h = kwargs.pop("row_height", None) or (WRAP_ROW_H if wrap else ROW_H)
+    if wrap:
+        cfg = dict(kwargs.get("column_config") or {})
+        for c in LONG_TEXT:
+            if rows and c in rows[0] and c not in cfg:
+                cfg[c] = st.column_config.TextColumn(c, width="large")
+        kwargs["column_config"] = cfg
+    if len(rows) <= 20:
+        kwargs.setdefault("height", ROW_H + row_h * len(rows) + 3)  # header keeps the plain row height
+    return {"row_height": row_h, **kwargs}
+
+
+def id_table(rows, key, wrap=None, **kwargs):
     """st.dataframe whose id cells (hull, build, report, sortie columns) open the object in the Object view."""
     tkey = vkey(f"tbl:{key}:{st.session_state.get('nav', 0)}")
 
@@ -301,10 +322,8 @@ def id_table(rows, key, **kwargs):
             if object_type and value and queries.get_object(object_type, value) is not None:
                 request_open(object_type, value)
 
-    if len(rows) <= 20:
-        kwargs.setdefault("height", 28 * (len(rows) + 1) + 3)
     st.dataframe(rows, key=tkey, on_select=on_select, selection_mode="single-cell", hide_index=True,
-                 row_height=28, **kwargs)
+                 **table_kwargs(rows, wrap, **kwargs))
 
 
 # ---------------------------------------------------------------- page 1
@@ -491,7 +510,14 @@ def page_exposure(key_ok):
         ],
         "exposed",
         column_config={"Status": pill_column("Status", ["Ready", "Held"]),
-                       "AI recommendation": pill_column("AI recommendation", ["Hold", "Monitor"])},
+                       "AI recommendation": pill_column("AI recommendation", ["Hold", "Monitor"]),
+                       # Short headers (full meaning on hover) so all twelve columns fit a 1280 px screen.
+                       "Comms dropouts (7d)": st.column_config.NumberColumn(
+                           "Dropouts 7d", help="Comms dropouts in the last 7 days"),
+                       "Own reports (14d)": st.column_config.NumberColumn(
+                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one"),
+                       "Same symptom (confirmed)": st.column_config.TextColumn(
+                           "Same symptom", help="The hull's reports a person confirmed as the same symptom")},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
     st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Only the ones a person "
@@ -576,7 +602,9 @@ def related_panel(rid, report, build, key_ok, who):
             for r in candidates
         ],
         "build_reports",
-        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"])},
+        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"]),
+                       "Reviewed as": st.column_config.TextColumn(width=200),
+                       "AI: same symptom": st.column_config.TextColumn(width=250)},
     )
     st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
@@ -1021,12 +1049,11 @@ def explorer_actions(object_type, object_id):
 
 def page_data_model():
     st.subheader("Cleaning stats")
-    st.dataframe(
-        [{"Stat": r["stat"], "Value": r["value"], "Detail": r["detail"] or ""} for r in queries.cleaning_stats()],
-        hide_index=True, row_height=28,
-    )
+    stats = [{"Stat": r["stat"], "Value": r["value"], "Detail": r["detail"] or ""} for r in queries.cleaning_stats()]
+    st.dataframe(stats, hide_index=True, **table_kwargs(stats))
     st.subheader("Object tables")
-    st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True, row_height=28)
+    st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True,
+                 row_height=ROW_H)
     st.subheader("Object types and links")
     st.graphviz_chart(ONTOLOGY_DOT)
     st.caption("Seven link types. Each can be walked from both sides in the Object view (a vessel lists its "
@@ -1069,7 +1096,7 @@ def page_evals():
               "Runs passed": f"{f['runs_passed']}/{f['runs_total']}",
               "Reports passed (all runs)": f"{f['reports_passed']}/{f['reports_total']}"}
              for f in evals.field_rates(results)],
-            hide_index=True, row_height=28,
+            hide_index=True, row_height=ROW_H,
         )
     with right:
         section("Software cause, over runs")
@@ -1077,7 +1104,7 @@ def page_evals():
         st.dataframe(
             [{"Expected": "software", "Model: software": m["tp"], "Model: not software": m["fn"]},
              {"Expected": "not software", "Model: software": m["fp"], "Model: not software": m["tn"]}],
-            hide_index=True, row_height=28,
+            hide_index=True, row_height=ROW_H,
         )
         found = f"{m['tp']}/{m['tp'] + m['fn']}" if m["tp"] + m["fn"] else "n/a"
         right_calls = f"{m['tp']}/{m['tp'] + m['fp']}" if m["tp"] + m["fp"] else "n/a"
@@ -1113,10 +1140,12 @@ def page_evals():
         row["Severity exact"] = f"{sum(evals.severity_exact(r) for r in rs)}/{len(rs)}"
         row["Failed checks"] = ", ".join(sorted(failed)) or ""
         rows.append(row)
-    id_table(rows, "evals", column_config={
-        "Report": st.column_config.TextColumn(width=70), "Passed": st.column_config.TextColumn(width=60),
-        "Severity exact": st.column_config.TextColumn(width=95),
-        "Failed checks": st.column_config.TextColumn(width=170)})
+    # Wrapped rows and fixed widths: every column fits a 1280 px screen and an error message reads in full.
+    id_table(rows, "evals", wrap=True, row_height=88, column_config={  # 88 px: four lines for an error
+        "Report": st.column_config.TextColumn(width=70), "Expected": st.column_config.TextColumn(width=165),
+        **{f"Run {n}": st.column_config.TextColumn(width=190) for n in (1, 2, 3)},
+        "Passed": st.column_config.TextColumn(width=60), "Severity exact": st.column_config.TextColumn(width=105),
+        "Failed checks": st.column_config.TextColumn(width=145)})
     # Notes get their own full-width table: as a last column they were cut off.
     id_table([{"Report": rid, "Label note (labels_draft.csv)": notes.get(rid, "")}
               for rid in sorted({r["report_id"] for r in results})], "eval_notes",
