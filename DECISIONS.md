@@ -360,3 +360,8 @@ The audit gained three checks for this round: values that overflow their input (
 
 ### 1b. HIDE_DEMO_BANNER
 - `HIDE_DEMO_BANNER=true` (secret or environment, default false) hides the public-demo banner only; the "Recorded AI response" tags, replay and everything else in demo mode stay. It is never set in `render.yaml` (a test checks). Documented in DEPLOY.md's optional settings and RECORDING.md.
+
+### 1c. RECORDING.md
+- Two ways to run on port 8503, bound to 0.0.0.0, from a fresh start state: (i) live, `DEMO_MODE=false SESSION_DB=false`, after `pipeline.build_db()` (start state, eval history kept), with `env -u ANTHROPIC_API_KEY` so the key comes from `.env` through `config.api_key()` and a key exported in the shell is not used; (ii) demo mode with `DEMO_MODE=true HIDE_DEMO_BANNER=true`, where each browser session copies the start state built at server start, so no db preparation is needed and no model calls are made.
+- Both commands were run as written: live mode loaded the key (AI buttons enabled, no warning, no banner); demo mode showed no banner and tagged the replayed answer after Receive new report.
+- The file names no machine or tailnet: the URL is `http://<this-machine>:8503`.
