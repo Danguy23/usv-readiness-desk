@@ -60,7 +60,7 @@ def test_find_related_prompt_and_message(conn):
     assert out["related"] == {rid: words for rid, words in [(i["report_id"], i["matching_words"])
                                                             for i in GOOD3["related"]]}
     saved = queries.get_related("R-0060", conn=conn)
-    assert set(saved["proposals"]) == PLANTED and saved["model"] == "claude-sonnet-5-5"
+    assert set(saved["proposals"]) == PLANTED and saved["model"] == "claude-opus-5-5"
     assert saved["notes"] == "Checked each candidate against the confirmed symptom."
     assert queries.same_symptom_links(conn=conn) == []  # nothing is linked until a person confirms
 

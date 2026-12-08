@@ -386,3 +386,9 @@ The audit gained three checks for this round: values that overflow their input (
 - The detail sections below the comparison (Function 1 and Function 3) stay on the app's model; `latest_eval_run` and `latest_related_eval_run` take the model, so another model's newer run never replaces them.
 - Layout follows DESIGN.md: section labels, capitalised muted table headers, fixed widths that fit 1280 px, wrapped rows for the disagreement text. Tests: `tests/test_model_comparison.py` builds two metered runs with fake clients and checks both tables and that the details stay on the app's model.
 - Visual audit of every page (the Evals page included) at 1920x1080 and 1280x720: clean; the comparison tables fit 1280 px without a sideways scroll.
+
+## 13. Batch E: claude-opus-5-5 as the default model
+
+### 1. Default model
+- `config.MODEL = "claude-opus-5-5"`. Everything that names the app's model reads it: the request, the ai_log and run rows, the sidebar label (the icon rail now shows "opus" / "5.5"), the Evals page. README says Opus and that `python evals.py --model claude-sonnet-5-5` evaluates another model; DESIGN.md and RECORDING.md name no model, so they needed no change. Earlier DECISIONS and PLAN entries keep the model they were written about.
+- Replay recordings are keyed by the exact request, model included, so the Sonnet recordings stop replaying once the model changes. To keep the public demo from running on a build with no matching recordings, the live checks (2) and the new recordings (3) were made before this commit was pushed, and the two commits were pushed back to back. This commit on its own fails the 6 tests that replay recordings; the next one passes all 241.

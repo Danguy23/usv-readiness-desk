@@ -29,7 +29,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."   # Windows PowerShell: $env:ANTHROPIC_API
 
 or put one line, `ANTHROPIC_API_KEY=sk-ant-...`, in a `.env` file in the repo root. `.env` is git-ignored. `config.api_key()` checks Streamlit secrets first (`.streamlit/secrets.toml`, also git-ignored, or the hosted app's Secrets), then the environment, then `.env`, and passes the key straight to the client. Our code never writes it to the environment, the code or the database. Streamlit itself does expose secrets as environment variables: when it loads a secrets file (the app's Secrets on Streamlit Community Cloud, or a local `.streamlit/secrets.toml`), it copies top-level values such as `ANTHROPIC_API_KEY` into the process environment. With `DEMO_MODE=true` the app runs as the public demo: each browser session gets its own copy of the data and the AI buttons replay recorded responses ([DEPLOY.md](DEPLOY.md)). Without it, and without a key, the AI buttons are disabled.
 
-The model is `claude-sonnet-5-5` (`config.MODEL`).
+The model is `claude-opus-5-5` (`config.MODEL`). `python evals.py --model claude-sonnet-5-5` evaluates another model on the same cases; the Evals page compares them.
 
 ## Run
 
@@ -80,7 +80,7 @@ End state: 3 confirmed same-symptom links; 5 hold decisions (USV-11, USV-07, USV
 
 The Evals page also shows per-field pass rates and a software-cause confusion table over the 30 runs.
 
-R-0032 is an expected software-cause miss. It is labeled Autonomy / 3 / not software: the subsystem is where it showed up (navigation acting weird), but the cause was hardware, a cracked antenna mount found in the follow-up (R-0034), filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it calls it Comms and not software; Function 3 finds it as the same symptom once R-0060 is confirmed.
+R-0032 is an expected software-cause miss. It is labeled Autonomy / 3 / not software: the subsystem is where it showed up (navigation acting weird), but the cause was hardware, a cracked antenna mount found in the follow-up (R-0034), filed a day later, outside the window the model sees. R-0055 is the hard positive: a planted 4.3.0 report that reads as a comms problem ("link dropped ... each time nav paused a sec"). Function 1 is not told the build, so it misses the software cause (claude-sonnet-5-5 also calls it Comms; claude-opus-5-5 names Autonomy but calls it not software in most runs); Function 3 finds it as the same symptom once R-0060 is confirmed.
 
 **Function 3 (find related reports).** R-0060's 16 candidates (reports from hulls on build 4.3.0 in the 14 days before) are labeled from `seeds.txt`: a report generated from a PLANTED story is expected to be proposed. One candidate is a DECOY: R-0061 on USV-05, link drops with navigation unaffected and a loose antenna mount found. Scored over 3 iterations as precision, recall and the number of iterations that returned exactly the planted reports.
 
@@ -119,7 +119,7 @@ This is the same workflow on open tools (SQLite, Python, Streamlit, the Claude A
 | `queries.py` | Functions on objects; Search Around | Exposed hulls and build reports are deterministic traversals: Fault Report -> Software Build -> Vessels -> Missions / Fault Reports. The Object view's graph is a one-hop Search Around | |
 | `ai.py` + `aip_prompts.md` | AIP Logic functions, run from an action and staged as proposals | Each Claude call stands in for a Logic function: inputs taken from objects, output validated and filtered against a computed list, the result staged as a proposal ("Proposed by AI, not confirmed") that a person accepts or rejects through an action | These are direct Claude API calls, not Logic blocks, and they run from a button, not from Automate on each new report |
 | `app.py` | A Workshop app | Review queue, Exposure view and Mission board as Workshop-style pages with buttons bound to actions; the Object view page is one object's Object View with its links, valid actions and a Search Around graph (Vertex-style) | Hand-built layout. Not Object Explorer (search and analysis over object sets). The queue is a picker, not a filterable Object Table |
-| `evals.py` | An AIP Evals evaluation suite | Test cases; one evaluator per field (exact match for subsystem and software cause, numeric with an allowed deviation of 1 for severity, also scored exactly); 3 iterations per case; a case fails if any iteration fails. Function 3 has its own small suite (precision and recall over 3 iterations) | 10 + 15 cases, one target model, no run-over-run comparison UI. The cases show a method; they are not a measurement |
+| `evals.py` | An AIP Evals evaluation suite | Test cases; one evaluator per field (exact match for subsystem and software cause, numeric with an allowed deviation of 1 for severity, also scored exactly); 3 iterations per case; a case fails if any iteration fails. Function 3 has its own small suite (precision and recall over 3 iterations) | 10 + 15 cases; one model at a time, compared side by side on the Evals page, no run-over-run history UI. The cases show a method; they are not a measurement |
 
 ### Terminology
 

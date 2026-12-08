@@ -119,4 +119,4 @@ def test_icon_rail(app):
     assert all(i.startswith(":material/") for i in icons.values()) and len(set(icons.values())) == len(PAGES)
     reset = app.sidebar.button(key="reset")
     assert reset.help.startswith("Reset demo") and reset.proto.icon == ":material/restart_alt:"
-    assert any("claude-sonnet-5-5" in m.value.replace("<br>", "") for m in app.sidebar.markdown)
+    assert any("claude-opus-5-5" in m.value.replace("<br>", "") for m in app.sidebar.markdown)

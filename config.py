@@ -4,7 +4,7 @@ import sqlite3
 
 ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-opus-5-5"
 DB_PATH = "ontology.db"
 TOMORROW = "2026-12-13"
 HISTORY_DAYS = 14

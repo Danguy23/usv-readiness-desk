@@ -1657,7 +1657,7 @@ def icon_rail():
                 st.rerun()
             live_ai_control()
             # The icon rail is 64 px wide: there the name shows as family and version on two lines
-            # ("sonnet" / "5.5") instead of breaking mid-word.
+            # ("opus" / "5.5") instead of breaking mid-word.
             family, _, version = MODEL.removeprefix("claude-").partition("-")
             short = f"{html.escape(family)}<br>{html.escape(version.replace('-', '.'))}"
             st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'><span class='full'>{MODEL}</span>"

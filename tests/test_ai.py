@@ -102,7 +102,7 @@ def test_propose_valid_reply(conn):
     assert ai.propose_assessment("R-0060", client=client, conn=conn) == GOOD
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert call["model"] == "claude-sonnet-5-5"
+    assert call["model"] == "claude-opus-5-5"
     assert call["system"] == ai.load_prompt(ai.ASSESS_HEADING)
     user = call["messages"][0]["content"]
     assert "nav froze right at comms switchover" in user

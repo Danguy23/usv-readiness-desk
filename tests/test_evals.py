@@ -72,7 +72,7 @@ def test_run_evals_rates_with_one_miss(conn, tmp_path):
     failed = [(r["report_id"], r["run_number"]) for r in rows if not r["passed"]]
     assert failed == [("R-0010", 2)]
     run = queries.latest_eval_run(conn=conn)
-    assert (run["runs_passed"], run["reports_passed"], run["model"]) == (29, 9, "claude-sonnet-5-5")
+    assert (run["runs_passed"], run["reports_passed"], run["model"]) == (29, 9, "claude-opus-5-5")
 
     with open(csv_path, newline="") as f:
         data = list(csv.reader(f))
@@ -161,15 +161,15 @@ def test_the_model_is_chosen_per_eval_run_and_each_call_is_metered(conn, tmp_pat
     import config
     client = Usage(conn)
     out = evals.run_evals(client=client, conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None,
-                          model="claude-opus-5-5")
-    assert out["model"] == "claude-opus-5-5" and set(client.models) == {"claude-opus-5-5"} and len(client.models) == 30
-    assert conn.execute("SELECT model FROM eval_run WHERE run_id = ?", (out["run_id"],)).fetchone()[0] == "claude-opus-5-5"
+                          model="claude-sonnet-5-5")
+    assert out["model"] == "claude-sonnet-5-5" and set(client.models) == {"claude-sonnet-5-5"} and len(client.models) == 30
+    assert conn.execute("SELECT model FROM eval_run WHERE run_id = ?", (out["run_id"],)).fetchone()[0] == "claude-sonnet-5-5"
     calls = conn.execute("SELECT * FROM eval_call WHERE suite = 'assess' AND run_id = ?", (out["run_id"],)).fetchall()
     assert len(calls) == 30 and all(c["latency_ms"] >= 0 and c["input_tokens"] == 1200 and c["output_tokens"] == 90
                                     for c in calls)
     # The app's model is untouched; the eval run's model shows in its own ai_log rows.
-    assert config.MODEL == "claude-sonnet-5-5" and ai.request_model(object()) == "claude-sonnet-5-5"
-    assert {r["model"] for r in conn.execute("SELECT model FROM ai_log")} == {"claude-opus-5-5"}
+    assert config.MODEL == "claude-opus-5-5" and ai.request_model(object()) == "claude-opus-5-5"
+    assert {r["model"] for r in conn.execute("SELECT model FROM ai_log")} == {"claude-sonnet-5-5"}
 
 
 def test_a_resend_is_a_second_metered_call(conn, tmp_path):
@@ -181,7 +181,7 @@ def test_a_resend_is_a_second_metered_call(conn, tmp_path):
             return super()._create(**kwargs)
 
     out = evals.run_evals(client=Flaky(conn), conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None)
-    assert out["model"] == "claude-sonnet-5-5"
+    assert out["model"] == "claude-opus-5-5"
     rows = conn.execute("SELECT report_id, run_number, call_number FROM eval_call WHERE run_id = ?"
                         " ORDER BY rowid", (out["run_id"],)).fetchall()
     assert len(rows) == 31 and tuple(rows[1]) == (rows[0][0], 1, 2)  # the first run needed a resend
