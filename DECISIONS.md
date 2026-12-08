@@ -357,3 +357,6 @@ The audit gained three checks for this round: values that overflow their input (
 - Now `demo_mode()` is `DEMO_MODE=true` and nothing else; the banner shows only in demo mode (and not after live AI is unlocked), and tags show only in demo mode for replayed answers (`is_recorded`). Replay and per-session data follow demo mode as before. Without DEMO_MODE and without a key the app is local mode with the AI buttons disabled and the "key is missing" warning.
 - Render sets `DEMO_MODE=true` in `render.yaml`, so the live site is unchanged. A Community Cloud recorded-only demo now needs the secret `DEMO_MODE = true` (DEPLOY.md updated, also for the password setup); the README says the same.
 - Tests: the demo fixture sets DEMO_MODE=true; new tests check that neither a missing key nor an access password turns the demo on, and that a replayed answer is tagged only in demo mode.
+
+### 1b. HIDE_DEMO_BANNER
+- `HIDE_DEMO_BANNER=true` (secret or environment, default false) hides the public-demo banner only; the "Recorded AI response" tags, replay and everything else in demo mode stay. It is never set in `render.yaml` (a test checks). Documented in DEPLOY.md's optional settings and RECORDING.md.

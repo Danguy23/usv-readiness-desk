@@ -161,3 +161,19 @@ def test_local_mode_with_a_key_is_unchanged(monkeypatch, tmp_path):
     assert "_session_db" not in at.session_state and os.path.exists(tmp_path / "ontology.db")
     assert not any(i.value.startswith("Public demo") for i in at.info)
     assert not [p for p in at.sidebar.get("popover")]  # no unlock control locally
+
+
+def test_hide_demo_banner_hides_only_the_banner(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("HIDE_DEMO_BANNER", "true")
+    monkeypatch.delenv("SESSION_DB", raising=False)
+    monkeypatch.setattr(config, "api_key", lambda *a, **k: None)
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
+    assert not any(i.value.startswith("Public demo") for i in at.info)
+    at.button(key="receive").click().run()  # R-0060 arrives; Function 1 replays
+    assert any(c.value == "Proposed by AI, not confirmed · Recorded AI response" for c in at.caption)
+
+
+def test_render_never_sets_hide_demo_banner():
+    with open(os.path.join(ROOT, "render.yaml"), encoding="utf-8") as f:
+        assert "HIDE_DEMO_BANNER" not in f.read()

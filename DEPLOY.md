@@ -64,6 +64,7 @@ Demo mode stays on for everyone. A lock icon appears at the bottom of the rail; 
 | Name | Effect |
 |---|---|
 | `DEMO_MODE` | `true` turns demo mode on; anything else, or unset, leaves it off (no banner, no tags, no replay; without a key the AI buttons are disabled) |
+| `HIDE_DEMO_BANNER` | `true` hides the public-demo banner at the top of each page; the "Recorded AI response" tags stay. Default `false`; meant for screen recordings (see RECORDING.md), not for the public deployment |
 | `SESSION_DB` | `true` / `false` overrides per-session data (default: on whenever demo mode is on) |
 | `USV_SESSION_DIR` | Folder for the per-session db copies (default: the system temp folder) |
 

@@ -1692,7 +1692,8 @@ def main():
 
     st.title(HEADER)
     st.header(page)
-    if demo and not live_ai():
+    # HIDE_DEMO_BANNER=true (for screen recordings) hides only this banner; the per-response tags stay.
+    if demo and not live_ai() and not config.flag("HIDE_DEMO_BANNER"):
         st.info(f"Public demo: the AI buttons replay real Claude responses recorded for the scripted demo, marked "
                 f"\"{RECORDED}\". For anything else: {replay.NO_RECORDING}. Your changes are visible only to you; "
                 "Reset starts over.")
