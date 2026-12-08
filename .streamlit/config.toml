@@ -35,4 +35,7 @@ secondaryBackgroundColor = "#272A2F"
 borderColor = "#34383E"
 
 [client]
-toolbarMode = "minimal"
+toolbarMode = "minimal"  # visitors see no developer menu
+
+[browser]
+gatherUsageStats = false

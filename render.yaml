@@ -1,0 +1,17 @@
+# Render Blueprint: the public demo as a Python web service. See DEPLOY.md ("Render").
+# No API key here: with none set, the app runs as the recorded-response demo.
+services:
+  - type: web
+    name: usv-readiness-desk
+    runtime: python
+    plan: starter
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.18
+      - key: DEMO_MODE
+        value: "true"

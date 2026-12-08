@@ -4,7 +4,7 @@
 
 **Why open tools.** It mirrors a Palantir Foundry / AIP workflow (ontology, actions, Logic functions, evals), built on SQLite, Python, Streamlit and the Claude API because AIP Developer Tier signups are paused. Each part is named for the Foundry piece it stands for in [the mapping](#foundry--aip-mapping) below; [DESIGN.md](DESIGN.md) has the reasoning.
 
-- **Live demo:** _link to come_ (each visitor gets their own copy of the data; AI buttons replay recorded Claude responses; see [DEPLOY.md](DEPLOY.md))
+- **Live demo:** <https://usv.danielhansoljones.com> (each visitor gets their own copy of the data; AI buttons replay recorded Claude responses; see [DEPLOY.md](DEPLOY.md))
 - **Video walkthrough:** _link to come_
 
 ## Who decides

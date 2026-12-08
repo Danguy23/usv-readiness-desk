@@ -29,7 +29,7 @@ REVIEW_HISTORY = "review_history.csv"   # assessments of older reports, confirme
 
 def _secret(name):
     """A value from Streamlit secrets (.streamlit/secrets.toml locally, the app's Secrets on Community
-    Cloud), or None when there is none or no secrets are configured."""
+    Cloud), or None when there is none or no secrets file exists (Render: environment variables only)."""
     try:
         import streamlit as st
         if name in st.secrets:
