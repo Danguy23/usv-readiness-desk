@@ -1,5 +1,6 @@
-"""Review queue regressions: Reset vs the picker, the stale picker label
-after Assess, and the dead end after Confirm. Rendered with AppTest; no model calls (fake client)."""
+"""Review queue (the inbox): filters, selection, Reset, and the way on after Confirm.
+Rendered with AppTest; no model calls (fake client)."""
+import json
 import os
 
 import pytest
@@ -22,50 +23,83 @@ def app(db_path, monkeypatch):
     return at
 
 
-def picker(at):
-    return next(s for s in at.selectbox if s.key and s.key.startswith("queue_pick"))
+def inbox(at):
+    """The inbox table's rows (the first table on the page)."""
+    return at.dataframe[0].value
 
 
-def test_reset_gives_the_picker_a_new_key_and_it_agrees_with_the_body(app):
-    picker(app).set_value("R-0058").run()
+def status_filter(at):
+    return next(b for b in at.segmented_control if b.key and b.key.startswith("inbox_status"))
+
+
+def filter_labels(at):
+    return [o.content for o in status_filter(at).proto.options]
+
+
+def test_inbox_lists_open_reports_newest_first_and_selects_the_newest(app):
+    rows = inbox(app)
+    assert list(rows["Report"]) == ["R-0060", "R-0058", "R-0057", "R-0056"]
+    assert list(rows.columns) == ["Report", "Time", "Hull", "Status", "Preview"]
+    assert all(len(p) <= 56 for p in rows["Preview"])
+    assert app.session_state["inbox_selected"] == "R-0060"
+    assert app.subheader[0].value == "R-0060 · Unreviewed"
+    # The status filter shows a count per status; the open work is chosen by default.
+    f = status_filter(app)
+    assert f.value == ["Unreviewed", "Proposed"]
+    assert filter_labels(app) == ["Unreviewed  4", "Proposed  0", "Confirmed  53"]
+    # The table is mounted with the selected row highlighted.
+    assert json.loads(app.dataframe[0].proto.selection_default)["selection"]["rows"] == [0]
+
+
+def test_selecting_a_report_shows_it_and_reset_starts_over(app):
+    app.session_state["inbox_selected"] = "R-0058"  # what a click on its row sets
+    app.run()
     assert app.subheader[0].value == "R-0058 · Unreviewed"
+    assert json.loads(app.dataframe[0].proto.selection_default)["selection"]["rows"] == [1]
     app.sidebar.button(key="reset").click().run()
     assert not app.exception
-    # A new key means the browser cannot send back the R-0058 it was showing before Reset.
-    assert picker(app).key == "queue_pick~1"
-    assert not [s for s in app.selectbox if s.key == "queue_pick"]
-    assert picker(app).value == "R-0060"
     assert app.subheader[0].value == "R-0060 · Unreviewed"
-    # A second Reset changes the key again.
-    app.sidebar.button(key="reset").click().run()
-    assert picker(app).key == "queue_pick~2" and picker(app).value == "R-0060"
+    assert status_filter(app).key == "inbox_status~1"
 
 
 def test_reset_rekeys_every_value_widget(app):
     app.sidebar.button(key="reset").click().run()
-    keys = [w.key for w in list(app.selectbox) + list(app.text_area) + list(app.checkbox)]
+    keys = [w.key for w in list(app.selectbox) + list(app.text_area) + list(app.checkbox) + list(app.segmented_control)]
     assert keys and all(k.endswith("~1") for k in keys), keys
 
 
-def test_picker_label_refreshes_after_assess(app):
-    assert picker(app).options[0].endswith("Unreviewed")
+def test_filters_by_status_and_hull(app):
+    status_filter(app).set_value(["Confirmed"]).run()
+    rows = inbox(app)
+    assert len(rows) == 53 and set(rows["Status"].map(tuple)) == {("Confirmed",)}
+    # No open report in the list: the newest one is selected, read-only.
+    assert app.subheader[0].value == f"{rows['Report'][0]} · Confirmed"
+    assert not [b for b in app.button if b.key in ("assess", "confirm")]
+    assert any(c.value.startswith("Confirmed. Assessments are not edited") for c in app.caption)
+    next(s for s in app.selectbox if s.key.startswith("inbox_hull")).set_value("USV-04").run()
+    rows = inbox(app)
+    assert set(rows["Hull"]) == {"USV-04"} and set(rows["Status"].map(tuple)) == {("Confirmed",)}  # counts changed,
+    assert status_filter(app).value == ["Confirmed"]  # the chosen statuses stay
+    status_filter(app).set_value(["Unreviewed", "Proposed"]).run()
+    assert list(inbox(app)["Report"]) == ["R-0058"] and app.subheader[0].value == "R-0058 · Unreviewed"
+    assert filter_labels(app) == ["Unreviewed  1", "Proposed  0",
+                                  f"Confirmed  {queries.status_counts('USV-04')['Confirmed']}"]
+
+
+def test_assess_keeps_the_report_selected_and_updates_its_row(app):
     app.button(key="assess").click().run()
     assert not app.exception
     assert queries.get_report("R-0060")["review_status"] == "Proposed"
-    p = picker(app)
-    assert p.value == "R-0060" and p.options[0].endswith("· Proposed")
-    # The selection is set again through session state, which makes the browser redraw the label.
-    assert p.proto.set_value is True
     assert app.subheader[0].value == "R-0060 · Proposed"
+    assert list(inbox(app)["Status"][0]) == ["Proposed"]
 
 
-def test_confirm_moves_the_picker_and_offers_the_exposure_view(app):
+def test_confirm_moves_to_the_newest_open_report_and_offers_the_exposure_view(app):
     app.button(key="assess").click().run()
     app.button(key="confirm").click().run()  # the AI proposal: Autonomy / 3 / software
     assert not app.exception
     assert queries.get_report("R-0060")["review_status"] == "Confirmed"
-    p = picker(app)
-    assert p.value == "R-0058" and p.proto.set_value is True  # R-0060 left the queue
+    assert "R-0060" not in list(inbox(app)["Report"])
     assert app.subheader[0].value == "R-0058 · Unreviewed"
     button = app.button(key="open_exposure:R-0060")
     assert button.label == "Open Exposure view for R-0060"

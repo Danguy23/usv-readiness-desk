@@ -519,73 +519,131 @@ def assessment_fields(report, prefix=""):
     return {"subsystem": subsystem, "severity": severity, "software_cause": software_cause, "rationale": rationale}
 
 
+INBOX_DEFAULT = ["Unreviewed", "Proposed"]  # the open work; Confirmed is one click away
+INBOX_ROWS = 12  # rows shown before the inbox table scrolls
+
+
+def preview(text, n=27):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def inbox_pick(key, ids):
+    """The inbox table's on_select: the clicked row (its checkbox or any cell in it) becomes the selected
+    report. A second click on the selected row clears the table's selection but keeps the report."""
+    selection = (st.session_state.get(key) or {}).get("selection") or {}
+    rows = list(selection.get("rows") or [])
+    rows += [cell["row"] if isinstance(cell, dict) else cell[0] for cell in selection.get("cells") or []]
+    # The table keeps its default row selected when a cell is clicked: the new choice is the row that differs.
+    current = st.session_state.get("inbox_selected")
+    for row in rows:
+        if 0 <= row < len(ids) and ids[row] != current:
+            st.session_state["inbox_selected"] = ids[row]
+            return
+
+
+def inbox_panel():
+    """Workshop-style inbox: status filter with counts, hull filter, reports newest first with a short
+    preview. Returns the selected report id, or None when nothing matches the filters."""
+    section("Inbox")
+    hull = st.selectbox("Hull", ["All hulls"] + [v["hull_id"] for v in queries.fleet()], key=vkey("inbox_hull"))
+    hull_id = None if hull == "All hulls" else hull
+    counts = queries.status_counts(hull_id)
+    statuses = st.segmented_control(
+        "Status", list(queries.REVIEW_STATUSES), selection_mode="multi", default=INBOX_DEFAULT,
+        format_func=lambda s: f"{s}  {counts[s]}", key=vkey("inbox_status"),
+    ) or list(queries.REVIEW_STATUSES)  # nothing chosen: show everything
+    rows = queries.inbox(statuses, hull_id)
+    if not rows:
+        st.caption("No reports match these filters.")
+        return None
+    ids = [r["report_id"] for r in rows]
+    selected = st.session_state.get("inbox_selected")
+    if selected not in ids:  # default: the newest open report (Unreviewed or Proposed), else the newest
+        selected = next((r["report_id"] for r in rows if r["review_status"] != "Confirmed"), ids[0])
+        st.session_state["inbox_selected"] = selected
+    table = [{"Report": r["report_id"], "Time": fmt_time(r["reported_at"]), "Hull": r["hull_id"],
+              "Status": [r["review_status"]], "Preview": preview(r["narrative"])} for r in rows]
+    # The key carries the selection, so a selection made in code (after Assess, Confirm or a filter
+    # change) mounts a table with that row highlighted.
+    key = vkey(f"inbox:{selected}:{'+'.join(statuses)}:{hull_id or 'all'}")
+    st.dataframe(table, key=key, on_select=lambda: inbox_pick(key, ids), selection_mode=["single-row", "single-cell"],
+                 selection_default={"selection": {"rows": [ids.index(selected)]}}, hide_index=True,
+                 **table_kwargs(table, height=ROW_H * (min(len(table), INBOX_ROWS) + 1) + 3, column_config={
+                     "Report": st.column_config.TextColumn(width=72), "Time": st.column_config.TextColumn(width=136),
+                     "Hull": st.column_config.TextColumn(width=64),
+                     "Status": pill_column("Status", list(queries.REVIEW_STATUSES), width=104),
+                     "Preview": st.column_config.TextColumn(width=200)}))
+    st.caption(f"{len(rows)} report{'s' * (len(rows) != 1)}, newest first. Select a row to review it.")
+    return selected
+
+
 def page_review_queue(key_ok):
-    queue = queries.review_queue()
-    if not queue:
-        st.info("No reports are waiting for review.")
-        return
-    by_id = {r["report_id"]: r for r in queue}
-    key = vkey("queue_pick")
-    # After Assess or Confirm the selection is set again through session state, which makes the
-    # browser redraw the picker with the new status label (it keeps the old label otherwise).
-    if "queue_select" in st.session_state:
-        wanted = st.session_state.pop("queue_select")
-        st.session_state[key] = wanted if wanted in by_id else next(iter(by_id))
-    rid = st.selectbox(
-        "Report (newest first)",
-        list(by_id),
-        format_func=lambda i: f"{i} · {fmt_time(by_id[i]['reported_at'])} · {by_id[i]['hull_id']} · "
-                              f"{by_id[i]['review_status']}",
-        key=key,
-    )
-    report = by_id[rid]
-    vessel = queries.get_vessel(report["hull_id"])
-    left, right = st.columns([1.2, 1])  # the left side holds the narrative table
-
+    left, right = st.columns([1.15, 1], gap="medium")  # at 1280 px: a 612 px inbox and a 532 px report
     with left:
-        st.subheader(f"{rid} · {report['review_status']}")
-        properties([
-            ("Status", ("html", pill_html(report["review_status"]))),
-            ("Time", fmt_time(report["reported_at"])),
-            ("Hull", f"{report['hull_id']} (filed as “{report['hull_raw']}”)"),
-            ("Reporter", report["reporter_role"]),
-        ])
-        link_row([("Fault Report", rid), ("Vessel", report["hull_id"]),
-                  ("Software Build", vessel["build_version"])], "queue", prefix="Open:")
-        st.markdown("**Narrative**")
-        st.text(report["narrative"])
-        section("What the model is given")
-        st.markdown(f"Comms dropouts (7d): **{vessel['comms_dropouts_7d']}**")
-        prior = queries.prior_reports(rid)
-        st.markdown(f"{report['hull_id']}'s reports in the 14 days before this one: **{len(prior)}**")
-        if prior:
-            id_table([{"Report": p["report_id"], "Time": fmt_time(p["reported_at"]), "Narrative": p["narrative"]}
-                      for p in prior], "prior", column_config={  # with the narrative's 400 px: fits a laptop's left column
-                          "Report": st.column_config.TextColumn(width=70), "Time": st.column_config.TextColumn(width=136)})
-
+        rid = inbox_panel()
+    if rid is None:
+        return
     with right:
-        proposed = report["review_status"] == "Proposed"
-        st.subheader("Assessment")
-        if proposed:
-            st.caption("Proposed by AI, not confirmed" + recorded_note("assess_fault", rid))
-        else:
-            st.caption("Unreviewed. Assess with AI, or fill in the fields and confirm.")
-        fields = assessment_fields(report)
+        review_panel(rid, key_ok)
 
-        section("Actions")
-        buttons = st.container(horizontal=True, horizontal_alignment="left", gap="small")
-        assess = buttons.button("Assess with AI", key="assess", disabled=not key_ok)
-        confirm = buttons.button("Confirm", key="confirm", type="primary")
-        if assess:
-            with st.spinner("Asking the model..."):
-                run_action(ai.assess_fault, rid, client=ai_client(),
-                           success=lambda o: f"{rid}: proposal stored, status Proposed. Review it, then Confirm.")
-            st.session_state["queue_select"] = rid
-            st.rerun()
-        if confirm:
-            if run_confirm(rid, fields):
-                st.session_state["queue_select"] = None  # rid left the queue: show the new top report
-            st.rerun()
+
+def review_panel(rid, key_ok):
+    """The selected report: what was filed, what the model is given, and the assessment to confirm."""
+    report = queries.get_report(rid)
+    vessel = queries.get_vessel(report["hull_id"])
+    st.subheader(f"{rid} · {report['review_status']}")
+    properties([
+        ("Status", ("html", pill_html(report["review_status"]))),
+        ("Time", fmt_time(report["reported_at"])),
+        ("Hull", f"{report['hull_id']} (filed as “{report['hull_raw']}”)"),
+        ("Reporter", report["reporter_role"]),
+    ])
+    link_row([("Fault Report", rid), ("Vessel", report["hull_id"]),
+              ("Software Build", vessel["build_version"])], "queue", prefix="Open:")
+    st.markdown("**Narrative**")
+    st.text(report["narrative"])
+    section("What the model is given")
+    st.markdown(f"Comms dropouts (7d): **{vessel['comms_dropouts_7d']}**")
+    prior = queries.prior_reports(rid)
+    st.markdown(f"{report['hull_id']}'s reports in the 14 days before this one: **{len(prior)}**")
+    if prior:
+        id_table([{"Report": p["report_id"], "Time": fmt_time(p["reported_at"]), "Narrative": p["narrative"]}
+                  for p in prior], "prior", column_config={  # 526 px in all: fits the report pane at 1280 px
+                      "Report": st.column_config.TextColumn(width=70), "Time": st.column_config.TextColumn(width=136),
+                      "Narrative": st.column_config.TextColumn(width=320)})
+
+    st.divider()
+    proposed = report["review_status"] == "Proposed"
+    st.subheader("Assessment")
+    if report["review_status"] == "Confirmed":  # selectable through the Confirmed filter: read-only
+        st.caption("Confirmed. Assessments are not edited after Confirm.")
+        properties([
+            ("Subsystem", report["subsystem"]), ("Severity", SEVERITY_LABELS.get(report["severity"], report["severity"])),
+            ("Software cause", "yes" if report["software_cause"] else "no"), ("Rationale", report["rationale"]),
+            ("Implicated build", report["implicated_build"]), ("Confirmed", fmt_time(report["confirmed_at"])),
+        ])
+        return
+    if proposed:
+        st.caption("Proposed by AI, not confirmed" + recorded_note("assess_fault", rid))
+    else:
+        st.caption("Unreviewed. Assess with AI, or fill in the fields and confirm.")
+    fields = assessment_fields(report)
+
+    section("Actions")
+    buttons = st.container(horizontal=True, horizontal_alignment="left", gap="small")
+    assess = buttons.button("Assess with AI", key="assess", disabled=not key_ok)
+    confirm = buttons.button("Confirm", key="confirm", type="primary")
+    if assess:
+        with st.spinner("Asking the model..."):
+            run_action(ai.assess_fault, rid, client=ai_client(),
+                       success=lambda o: f"{rid}: proposal stored, status Proposed. Review it, then Confirm.")
+        st.session_state["inbox_selected"] = rid
+        st.rerun()
+    if confirm:
+        if run_confirm(rid, fields):
+            st.session_state.pop("inbox_selected", None)  # rid left the open work: show the newest open report
+        st.rerun()
 
 
 # ---------------------------------------------------------------- page 2

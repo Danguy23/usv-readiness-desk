@@ -88,7 +88,8 @@ def test_demo_mode_is_the_default_without_a_key_and_replays_in_the_app(demo, tmp
 
 def test_demo_mode_message_for_an_unrecorded_request(demo):
     k = "R-0058:Unreviewed:"
-    demo.selectbox(key="queue_pick").set_value("R-0058").run()
+    demo.session_state["inbox_selected"] = "R-0058"  # a click on its inbox row
+    demo.run()
     demo.selectbox(key=f"subsystem:{k}").set_value("Propulsion")
     demo.selectbox(key=f"severity:{k}").set_value(2)
     demo.checkbox(key=f"software:{k}").check()

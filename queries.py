@@ -63,6 +63,28 @@ def review_queue(limit=20, conn=None) -> list[dict]:
         ))
 
 
+REVIEW_STATUSES = ("Unreviewed", "Proposed", "Confirmed")
+
+
+def inbox(statuses=REVIEW_STATUSES, hull_id=None, conn=None) -> list[dict]:
+    """Every received report with one of `statuses` (and on `hull_id`, if given), newest first."""
+    statuses = tuple(statuses) or REVIEW_STATUSES
+    sql = (f"SELECT * FROM fault_report WHERE review_status IN ({', '.join('?' * len(statuses))})"
+           + (" AND hull_id = ?" if hull_id else "") + " ORDER BY reported_at DESC, report_id DESC")
+    with _conn(conn) as c:
+        return _rows(c.execute(sql, statuses + ((hull_id,) if hull_id else ())))
+
+
+def status_counts(hull_id=None, conn=None) -> dict:
+    """Reports per review status (on `hull_id`, if given)."""
+    with _conn(conn) as c:
+        rows = c.execute("SELECT review_status, COUNT(*) FROM fault_report" + (" WHERE hull_id = ?" if hull_id else "")
+                         + " GROUP BY review_status", (hull_id,) if hull_id else ()).fetchall()
+    counts = dict.fromkeys(REVIEW_STATUSES, 0)
+    counts.update({r[0]: r[1] for r in rows})
+    return counts
+
+
 def hull_reports_before(hull_id, before, days=HISTORY_DAYS, conn=None) -> list[dict]:
     """That hull's reports with reported_at in the `days` days strictly before `before`, newest first."""
     start = (datetime.fromisoformat(before) - timedelta(days=days)).isoformat(timespec="minutes")

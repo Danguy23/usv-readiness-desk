@@ -26,9 +26,10 @@ def app(db_path, monkeypatch):
 
 
 def test_tables_with_a_narrative_wrap_and_others_do_not(app):
-    prior = app.dataframe[0].proto  # Review queue: R-0060's earlier reports, with their narratives
+    # Review queue: R-0060's earlier reports, with their narratives (the inbox is the first table)
+    prior = next(d.proto for d in app.dataframe if "Narrative" in json.loads(d.proto.columns))
     assert prior.row_height > 64  # Streamlit wraps cell text only above 4rem
-    assert json.loads(prior.columns)["Narrative"]["width"] == "large"
+    assert json.loads(prior.columns)["Narrative"]["width"] == 320  # the widest that fits the report pane at 1280 px
     app.session_state["page"] = "Sortie board"
     app.run()
     assert {d.proto.row_height for d in app.dataframe} == {35}

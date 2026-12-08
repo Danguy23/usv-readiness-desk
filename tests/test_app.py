@@ -80,10 +80,10 @@ def test_no_table_on_any_page_displays_floats(app):
             floats = [c for c in table.columns if table[c].dtype.kind == "f"]
             assert not floats, f"{page}: float columns {floats}"
             assert not table.isna().any().any(), f"{page}: missing values shown as NaN/None"
-    # Review queue history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
+    # Review queue inbox and history, build reports, exposed hulls, fleet, tomorrow's sorties, cleaning stats,
     # row counts, ai_log, eval per-field rates, software-cause confusion, eval results, label notes,
     # Function 3 results.
-    assert seen == 13
+    assert seen == 14
 
 
 def test_evals_page_per_field_confusion_and_r0055(app):
