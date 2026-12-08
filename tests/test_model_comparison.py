@@ -61,3 +61,21 @@ def test_comparison_table_and_disagreements(fresh_db_path, tmp_path, monkeypatch
     assert per.iloc[1]["claude-sonnet-5-5"] == "missed in 3 of 3 iterations"
     # The detail sections below stay on the app's model.
     assert any(m.value.startswith("**Model:** claude-opus-5-5") for m in at.markdown)
+
+
+def test_the_committed_history_shows_the_default_model_in_detail(fresh_db_path, monkeypatch):
+    # eval_history.json (what the hosted app shows): Sonnet and Opus on the same cases. The comparison
+    # puts the default model first; the detail sections show the default model's latest run.
+    c = config.connect(fresh_db_path)
+    evals.import_history(c, os.path.join(ROOT, evals.HISTORY_PATH))
+    c.close()
+    monkeypatch.setattr(config, "DB_PATH", fresh_db_path)
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
+    at.sidebar.button(key="nav:Evals").click().run()
+    assert not at.exception and config.MODEL == "claude-opus-5-5"
+    table = at.dataframe[0].value
+    assert list(table.columns) == ["Function", "Metric", "claude-opus-5-5", "claude-sonnet-5-5"]
+    runs = table[table["Metric"] == "Runs passed"].iloc[0]
+    assert (runs["claude-opus-5-5"], runs["claude-sonnet-5-5"]) == ("25/30 (83%)", "24/30 (80%)")
+    details = [m.value for m in at.markdown if m.value.startswith("**Model:**")]
+    assert len(details) == 2 and all(d.startswith("**Model:** claude-opus-5-5") for d in details)
