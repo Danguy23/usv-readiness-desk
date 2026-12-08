@@ -743,7 +743,7 @@ def page_exposure(key_ok):
     exposed = queries.compute_exposed_hulls(rid)
     exposure = queries.get_exposure(rid)
     button = heading_row(f"Exposed hulls ({len(exposed)})")
-    if exposure and exposure["model"].endswith("(recorded)"):
+    if exposure and is_recorded(exposure["model"]):
         st.caption(RECORDED)
     if button.button("Explain exposure with AI", key="explain", disabled=not key_ok or not exposed):
         with st.spinner("Asking the model..."):
@@ -879,7 +879,7 @@ def related_panel(rid, report, build, key_ok, who):
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
                "was closed at the time. The model only proposes which ones describe the same symptom, quoting the "
                "words; a person confirms or rejects each link.")
-    if related and related["model"].endswith("(recorded)"):
+    if related and is_recorded(related["model"]):
         st.caption(f"AI matches: {RECORDED}")
     if related is None:
         st.caption("AI matches: not requested yet.")
@@ -1578,12 +1578,10 @@ def _explicit(name):
 
 
 def demo_mode() -> bool:
-    """Public demo: AI buttons replay recorded responses. On when DEMO_MODE says so; otherwise on when no
-    API key is configured, or when an access password is (a hosted app with a key)."""
-    explicit = _explicit("DEMO_MODE")
-    if explicit is not None:
-        return explicit
-    return not api_key() or bool(config.setting("ACCESS_PASSWORD"))
+    """Public demo: AI buttons replay recorded responses, the demo banner shows, and replayed answers are
+    tagged. On only when DEMO_MODE=true (secret or environment); off otherwise, whatever key or access
+    password is configured."""
+    return config.flag("DEMO_MODE")
 
 
 def session_mode() -> bool:
@@ -1610,9 +1608,13 @@ def ai_client():
     return None if live_ai() else replay.ReplayClient(_recordings())
 
 
+def is_recorded(model) -> bool:
+    """Tag an AI result "Recorded AI response"? Only in demo mode, and only for a replayed answer."""
+    return demo_mode() and bool(model) and model.endswith("(recorded)")
+
+
 def recorded_note(function, report_id) -> str:
-    model = queries.ai_model(function, report_id)
-    return f" · {RECORDED}" if model and model.endswith("(recorded)") else ""
+    return f" · {RECORDED}" if is_recorded(queries.ai_model(function, report_id)) else ""
 
 
 def unlock_live_ai():

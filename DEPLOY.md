@@ -43,22 +43,27 @@ The app needs only environment variables. Streamlit secrets are checked first wh
 
 Secrets are TOML, pasted into **Advanced settings → Secrets** at deploy time or later under the app's **Settings → Secrets**. Never commit them (`.streamlit/secrets.toml` and `.env` are git-ignored).
 
-**Recorded-only demo (recommended):** no secrets. With no API key, demo mode is on.
+**Recorded-only demo (recommended):** one secret, no API key. Demo mode (the banner, the "Recorded AI response" tags, replayed answers and per-session data) is on only when `DEMO_MODE` is true:
+
+```toml
+DEMO_MODE = true
+```
 
 **Demo plus live AI for people you give a password to:**
 
 ```toml
+DEMO_MODE = true
 ANTHROPIC_API_KEY = "sk-ant-..."
 ACCESS_PASSWORD = "a long random passphrase"
 ```
 
-With `ACCESS_PASSWORD` set, demo mode stays on for everyone. A lock icon appears at the bottom of the rail; entering the password there switches that browser session to live Claude calls (billed to the key). The password is compared in constant time and is never shown.
+Demo mode stays on for everyone. A lock icon appears at the bottom of the rail; entering the password there switches that browser session to live Claude calls (billed to the key). The password is compared in constant time and is never shown.
 
 **Optional settings** (secrets or environment variables, on either host):
 
 | Name | Effect |
 |---|---|
-| `DEMO_MODE` | `true` / `false` overrides the default above |
+| `DEMO_MODE` | `true` turns demo mode on; anything else, or unset, leaves it off (no banner, no tags, no replay; without a key the AI buttons are disabled) |
 | `SESSION_DB` | `true` / `false` overrides per-session data (default: on whenever demo mode is on) |
 | `USV_SESSION_DIR` | Folder for the per-session db copies (default: the system temp folder) |
 

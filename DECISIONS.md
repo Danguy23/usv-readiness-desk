@@ -349,3 +349,11 @@ The audit gained three checks for this round: values that overflow their input (
 - The object type itself is renamed in code (`queries.OBJECT_TYPES["Mission"]`, node ids `Mission|S-005`), not mapped at display time, so the Object view, links, graph and actions cannot disagree.
 - Docs: README and DESIGN use "mission" (code spans and file names kept). DECISIONS and PLAN keep "sortie" in their earlier entries as the record of what was built then.
 - Tests updated for the new wording (object type, link labels, node ids, page name, model input lines).
+
+## 12. Batch D
+
+### 1a. Demo banner and tags only with DEMO_MODE=true
+- Finding: they were not gated on DEMO_MODE alone. Demo mode, and with it the banner, came on implicitly when no API key was configured or when an access password was set, even with DEMO_MODE unset. The "Recorded AI response" tags followed the stored model label, so a db holding replayed answers showed them in any mode.
+- Now `demo_mode()` is `DEMO_MODE=true` and nothing else; the banner shows only in demo mode (and not after live AI is unlocked), and tags show only in demo mode for replayed answers (`is_recorded`). Replay and per-session data follow demo mode as before. Without DEMO_MODE and without a key the app is local mode with the AI buttons disabled and the "key is missing" warning.
+- Render sets `DEMO_MODE=true` in `render.yaml`, so the live site is unchanged. A Community Cloud recorded-only demo now needs the secret `DEMO_MODE = true` (DEPLOY.md updated, also for the password setup); the README says the same.
+- Tests: the demo fixture sets DEMO_MODE=true; new tests check that neither a missing key nor an access password turns the demo on, and that a replayed answer is tagged only in demo mode.

@@ -69,15 +69,15 @@ def test_recordings_file_is_real_and_complete():
 @pytest.fixture
 def demo(monkeypatch, tmp_path):
     monkeypatch.delenv("SESSION_DB", raising=False)   # follows demo mode
-    monkeypatch.delenv("DEMO_MODE", raising=False)
-    monkeypatch.setattr(config, "api_key", lambda *a, **k: None)  # no key configured: demo mode by default
+    monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setattr(config, "api_key", lambda *a, **k: None)  # no key: replay only
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "unused.db"))
     at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
     assert not at.exception
     return at
 
 
-def test_demo_mode_is_the_default_without_a_key_and_replays_in_the_app(demo, tmp_path):
+def test_demo_mode_replays_in_the_app(demo, tmp_path):
     assert "_session_db" in demo.session_state  # per-session data comes with the demo
     assert any(i.value.startswith("Public demo") for i in demo.info)
     assert not demo.button(key="assess").disabled
@@ -101,9 +101,42 @@ def test_demo_mode_message_for_an_unrecorded_request(demo):
         "Live AI is off in the public demo: there is no recorded response for this request."]
 
 
+def test_without_demo_mode_there_is_no_banner_and_no_replay(monkeypatch, tmp_path):
+    # Neither a missing key nor an access password turns the demo on: only DEMO_MODE=true does.
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "ontology.db"))
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    monkeypatch.delenv("SESSION_DB", raising=False)
+    monkeypatch.setattr(config, "api_key", lambda *a, **k: None)
+    for password in (None, "correct horse"):
+        if password:
+            monkeypatch.setenv("ACCESS_PASSWORD", password)
+        at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
+        assert not any(i.value.startswith("Public demo") for i in at.info)
+        assert "_session_db" not in at.session_state
+        assert [w.value for w in at.warning] == ["ANTHROPIC_API_KEY is missing. AI buttons are disabled; everything else works."]
+        assert at.button(key="assess").disabled
+
+
+def test_recorded_tags_show_only_in_demo_mode(fresh_db_path, monkeypatch):
+    conn = config.connect(fresh_db_path)
+    out = ai.receive_new_report(client=replay.ReplayClient(), conn=conn)  # a replayed answer in the log
+    assert queries.ai_model("assess_fault", out["report_id"], conn=conn).endswith("(recorded)")
+    conn.close()
+    monkeypatch.setattr(config, "DB_PATH", fresh_db_path)
+    monkeypatch.setattr(config, "api_key", lambda *a, **k: "sk-test")
+    for demo, tagged in (("false", False), ("true", True)):
+        monkeypatch.setenv("DEMO_MODE", demo)
+        monkeypatch.setenv("SESSION_DB", "false")
+        at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
+        at.session_state["inbox_selected"] = "R-0060"
+        at.run()
+        captions = [c.value for c in at.caption if c.value.startswith("Proposed by AI")]
+        assert captions == ["Proposed by AI, not confirmed" + (" · Recorded AI response" if tagged else "")]
+
+
 def test_live_ai_needs_the_access_password(monkeypatch, tmp_path):
     monkeypatch.delenv("SESSION_DB", raising=False)
-    monkeypatch.delenv("DEMO_MODE", raising=False)
+    monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("ACCESS_PASSWORD", "correct horse")
     monkeypatch.setattr(config, "api_key", lambda *a, **k: "sk-test")  # a key exists, but the demo stays on
     at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60).run()
