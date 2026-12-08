@@ -10,11 +10,6 @@ import os
 
 import streamlit as st
 
-try:  # clickable neighborhood graph; falls back to graphviz + link buttons if missing
-    from streamlit_agraph import Config as GraphConfig, Edge as GraphEdge, Node as GraphNode, agraph
-except ImportError:  # pragma: no cover
-    agraph = None
-
 import actions
 import ai
 import config
@@ -836,10 +831,22 @@ def neighborhood_dot(nb, current):
     return "\n".join(lines + ["}"])
 
 
+def graph_component():
+    """streamlit-agraph (the clickable neighborhood graph), imported on first use: only the Object view
+    draws a graph, so other pages and new sessions don't pay for the import. None if it is not installed;
+    the view then falls back to graphviz plus the link buttons."""
+    try:
+        import streamlit_agraph
+    except ImportError:  # pragma: no cover
+        return None
+    return streamlit_agraph
+
+
 def neighborhood_graph(object_type, object_id):
     nb = queries.neighborhood(object_type, object_id)
     current = queries.node_id(object_type, object_id)
-    if agraph is None:
+    ag = graph_component()
+    if ag is None:
         st.graphviz_chart(neighborhood_dot(nb, current))
     else:
         size = {0: 24, 1: 15, 2: 10}
@@ -849,7 +856,7 @@ def neighborhood_graph(object_type, object_id):
         for n in nb["nodes"]:
             fill = TYPE_COLORS[n["type"]]
             ring = "#E6E8EB" if n["id"] == current else TYPE_COLORS[n["type"]]
-            nodes.append(GraphNode(
+            nodes.append(ag.Node(
                 id=n["id"], label=node_label(n), size=size[n["hop"]], shape="dot",
                 x=pos[n["id"]][0], y=pos[n["id"]][1],
                 color={"background": fill, "border": ring,
@@ -858,14 +865,14 @@ def neighborhood_graph(object_type, object_id):
                 borderWidth=3 if n["id"] == current else 1,
                 font={"color": "#D5D8DC", "size": 15 if n["hop"] < 2 else 13, "strokeWidth": 0},
             ))
-        edges = [GraphEdge(source=e["source"], target=e["target"], label=e["label"],
+        edges = [ag.Edge(source=e["source"], target=e["target"], label=e["label"],
                            color="#6B7178", smooth=False,
                            font={"color": "#9AA0A6", "size": 12, "strokeWidth": 0, "background": "#1A1C1F"})
                  for e in nb["edges"]]
-        config = GraphConfig(height=420, directed=True, physics=False, hierarchical=False,
+        config = ag.Config(height=420, directed=True, physics=False, hierarchical=False,
                              interaction={"dragView": True, "zoomView": True, "dragNodes": True})
         config.width = "100%"  # Config would turn a width into "<width>px"
-        clicked = agraph(nodes=nodes, edges=edges, config=config)
+        clicked = ag.agraph(nodes=nodes, edges=edges, config=config)
         # The component keeps returning its last click; act on each click once per selected object.
         handled = st.session_state.setdefault("graph_handled", {})
         if clicked and clicked != current and handled.get(current) != clicked:

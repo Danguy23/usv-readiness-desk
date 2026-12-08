@@ -11,10 +11,10 @@ Every attempt is written to ai_log.
 """
 import json
 import os
+import sys
 from contextlib import contextmanager
 from datetime import datetime
 
-import anthropic
 
 import actions
 import queries
@@ -226,7 +226,16 @@ def get_client():
     key = api_key()
     if not key:
         raise AIError("ANTHROPIC_API_KEY is not set (environment or .env)")
+    import anthropic  # imported on first live call: the SDK takes most of a second to import, and the
+    # public demo (recorded responses) never needs it
     return anthropic.Anthropic(api_key=key)
+
+
+def _api_errors() -> tuple:
+    """The SDK's API error class, if the SDK has been imported (it always has when a live client exists).
+    An empty tuple matches nothing in an `except` clause."""
+    sdk = sys.modules.get("anthropic")
+    return (sdk.APIError,) if sdk else ()
 
 
 def _log(c, function, report_id, attempt, outcome, detail=None, model=MODEL):
@@ -263,7 +272,7 @@ def _call_validated(client, c, function, report_id, system, user, validate):
             response = client.messages.create(**request)
         except replay.NoRecording as e:
             raise NoRecording(str(e)) from None
-        except anthropic.APIError as e:
+        except _api_errors() as e:
             detail = f"{type(e).__name__}: {e}"
             log(attempt, "api_error", detail)
             errors.append(detail)
