@@ -46,7 +46,7 @@ STORIES = {
     "link dropped in and out over and over": ("Comms", 2, "Repeated link drops with nav unaffected; loose antenna mount retorqued."),
 }
 
-# The 4.3.0 fault, seen three times before R-0060 and each time closed alone (as instructed for Batch A.5).
+# The 4.3.0 fault, seen three times before R-0060 and each time closed alone as a one-off: nothing connected them.
 ONE_OFFS = {
     "R-0042": ("Autonomy", 2, "Brief nav hold during a comms handoff that cleared on its own; logged as a one-off, no cause found."),
     "R-0050": ("Autonomy", 3, "Nav froze 6 min at the LOS-to-satcom handoff and needed an autonomy restart; no hardware fault found. Closed as a one-off; watch for recurrence."),

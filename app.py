@@ -320,7 +320,7 @@ def vkey(name):
 
     It changes on every Reset. The browser keeps a widget's last value under its key and sends it
     back on the next click; a new key makes it start fresh, so after Reset the picker and the page
-    body always agree (review: Reset left the picker on R-0058 while the body showed R-0060).
+    body always agree (without it, Reset left the picker on R-0058 while the body showed R-0060).
     """
     epoch = st.session_state.get("epoch", 0)
     return name if not epoch else f"{name}~{epoch}"

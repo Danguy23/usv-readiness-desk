@@ -210,7 +210,7 @@ def test_reassign_success_sets_covered(conn):
 # ---------------------------------------------------------------- scripted demo
 
 def test_scripted_demo_end_state(conn):
-    """PLAN.md revision 4 demo flow, without the UI (the AI steps use fake replies)."""
+    """The README demo script end to end, without the UI (the AI steps use fake replies)."""
     from test_ai import ALL5, FakeClient, exposure_reply
     from test_related import GOOD3
     import ai

@@ -1,4 +1,4 @@
-"""Mapping honesty (review issue 3): AI output reaches objects only through an action, and no Claude call
+"""Mapping honesty: AI output reaches objects only through an action, and no Claude call
 is labeled AIP in the UI."""
 import json
 import os

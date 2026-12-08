@@ -1,4 +1,4 @@
-"""Story realism (Batch A.5 item 5): older reports start reviewed, the three earlier sightings of the 4.3.0 fault
+"""Story realism: older reports start reviewed, the three earlier sightings of the 4.3.0 fault
 were each closed as a one-off, and audit timestamps use the scenario clock."""
 import csv
 import os

@@ -1,5 +1,5 @@
-"""Find related reports (review issue 1): the computed list, Function 3 and its filter, the link actions,
-Function 2's new input, and the Function 3 eval. No model calls (fake clients)."""
+"""Find related reports: the computed candidate list, Function 3 and its filter, the link actions,
+the confirmed links in Function 2's input, and the Function 3 eval. No model calls (fake clients)."""
 import pytest
 
 import actions

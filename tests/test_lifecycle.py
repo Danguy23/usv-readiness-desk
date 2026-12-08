@@ -1,4 +1,4 @@
-"""Decision lifecycle (review issue 2, minimum): decided_by, lift_hold, build status and clear_build."""
+"""Decision lifecycle: who decided (decided_by), lifting a hold, and build status with clear_build."""
 import pytest
 
 import actions

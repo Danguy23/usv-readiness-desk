@@ -42,7 +42,7 @@ def test_links_for_each_object_type(conn):
 
 
 def test_reverse_links_close_every_link_type(conn):
-    """Each link type can be walked from both sides (review issue 3: USV-09 Held with no link to why)."""
+    """Each link type can be walked from both sides (e.g. a Held vessel links to the decision and report behind it)."""
     confirm_r0060(conn)
     d = actions.apply_hold("USV-09", "R-0060", "SS5", "Manual", conn=conn)
     did = str(d["decision_id"])
