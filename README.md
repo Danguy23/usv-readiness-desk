@@ -5,7 +5,7 @@
 **Why open tools.** It mirrors a Palantir Foundry / AIP workflow (ontology, actions, Logic functions, evals), built on SQLite, Python, Streamlit and the Claude API because AIP Developer Tier signups are paused. Each part is named for the Foundry piece it stands for in [the mapping](#foundry--aip-mapping) below; [DESIGN.md](DESIGN.md) has the reasoning.
 
 - **Live demo:** <https://usv.danielhansoljones.com> (each visitor gets their own copy of the data; AI buttons replay recorded Claude responses; see [DEPLOY.md](DEPLOY.md))
-- **Video walkthrough:** _link to come_
+- **Docs:** [DESIGN.md](DESIGN.md) (why it is built this way and what was rejected), [DEPLOY.md](DEPLOY.md) (hosting the public demo), [DECISIONS.md](DECISIONS.md) (the dated decision log)
 
 ## Who decides
 
@@ -103,9 +103,10 @@ Ten labels for Function 1 and one case for Function 3: the rates show the method
 | `graph_layout.py` | Fixed radial layout for the Object view's Search Around graph |
 | `evals.py` | Labeled evals: Function 1 on `labels_draft.csv`, Function 3 on R-0060's candidates against `seeds.txt` |
 | `tests/` | pytest suite; each test builds a fresh db from the real CSVs |
-| `.streamlit/config.toml` | Dark theme (neutral grays, one muted blue accent, compact type) |
-| `DECISIONS.md` | Every decision and routine choice made during the build |
+| `.streamlit/config.toml` | Dark theme (near-black, one soft purple accent, self-hosted Inter and JetBrains Mono) |
+| `DECISIONS.md` | Dated decision log: every decision and routine choice, with what superseded what |
 | `DESIGN.md` | Why it is built this way, and what was rejected |
+| `DEPLOY.md`, `render.yaml` | Hosting the public demo (Render, or Streamlit Community Cloud) |
 
 ## Foundry / AIP mapping
 
