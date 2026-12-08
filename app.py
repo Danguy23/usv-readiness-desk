@@ -1368,8 +1368,106 @@ def page_data_model():
 
 # ---------------------------------------------------------------- page 6: Evals
 
+def _answer(r):
+    return f"{r['got_subsystem']} / {r['got_severity']} / {'software' if r['got_software_cause'] else 'not software'}"
+
+
+def label_disagreements(results):
+    """Function 1, one report's runs: the answers that differ from the label, with counts and whether they
+    still pass (severity within 1), e.g. "Comms / 2 / not software ×3 (fails)". "agrees" if none."""
+    groups = {}
+    for r in results:
+        if r["error"]:
+            groups.setdefault(("error", False), 0)
+            groups[("error", False)] += 1
+        elif (r["got_subsystem"], r["got_severity"], r["got_software_cause"]) != (
+                r["expected_subsystem"], r["expected_severity"], r["expected_software_cause"]):
+            key = (_answer(r), bool(r["passed"]))
+            groups[key] = groups.get(key, 0) + 1
+    if not groups:
+        return f"agrees ({len(results)}/{len(results)})"
+    return "; ".join(f"{a} ×{n} ({'passes: severity within 1' if ok else 'fails'})" for (a, ok), n in groups.items())
+
+
+def model_comparison_section():
+    """The app's model against every other model with a metered eval run: same labels, prompts and runs."""
+    models = [MODEL] + [m for m in queries.eval_models() if m != MODEL]
+    if len(models) < 2 or not queries.eval_models():
+        return
+    runs = {m: (queries.latest_metered_run("assess", m), queries.latest_metered_run("related", m)) for m in models}
+    st.subheader("Model comparison")
+    st.caption("The same labels, prompts and number of runs for each model; the app itself uses "
+               f"{MODEL}. Latency and tokens are per API call (a resend counts as a call).")
+    frac = lambda a, b: f"{a}/{b} ({a / b:.0%})" if b else "n/a"
+    pct = lambda x: "n/a" if x is None else f"{x:.0%}"
+    rows = []
+
+    def add(function, metric, values):
+        rows.append({"Function": function, "Metric": metric, **dict(zip(models, values))})
+
+    def add_calls(function, rs):
+        add(function, "API calls", [str(r["calls"]) if r else "n/a" for r in rs])
+        add(function, "Median latency per call", [f"{r['median_latency_ms'] / 1000:.1f} s" if r else "n/a" for r in rs])
+        add(function, "Input tokens per call", [f"{r['input_tokens_per_call']:,.0f}" if r and r["input_tokens_per_call"] else "n/a" for r in rs])
+        add(function, "Output tokens per call", [f"{r['output_tokens_per_call']:,.0f}" if r and r["output_tokens_per_call"] else "n/a" for r in rs])
+
+    f1 = [runs[m][0] for m in models]
+    res = {m: queries.eval_results(runs[m][0]["run_id"]) if runs[m][0] else [] for m in models}
+    if any(f1):
+        add("1: assess fault", "Runs passed", [frac(r["runs_passed"], r["runs_total"]) if r else "n/a" for r in f1])
+        add("1: assess fault", "Reports passed (all runs)", [frac(r["reports_passed"], r["reports_total"]) if r else "n/a" for r in f1])
+        for i, name in enumerate(("Subsystem (exact)", "Severity (exact)", "Severity (within 1)", "Software cause (exact)")):
+            add("1: assess fault", name, [frac(evals.field_rates(res[m])[i]["runs_passed"], len(res[m])) if res[m] else "n/a"
+                                          for m in models])
+        add_calls("1: assess fault", f1)
+    f3 = [runs[m][1] for m in models]
+    if any(f3):
+        add("3: find related", "Precision", [f"{pct(r['precision'])} ({r['true_pos']}/{r['true_pos'] + r['false_pos']})" if r else "n/a" for r in f3])
+        add("3: find related", "Recall", [f"{pct(r['recall'])} ({r['true_pos']}/{r['true_pos'] + r['false_neg']})" if r else "n/a" for r in f3])
+        add("3: find related", "Exact set", [f"{r['iterations_exact']}/{r['iterations']}" if r else "n/a" for r in f3])
+        add_calls("3: find related", f3)
+    section("Per function")
+    st.dataframe(rows, hide_index=True, **table_kwargs(rows, column_config={
+        "Function": st.column_config.TextColumn(width=150), "Metric": st.column_config.TextColumn(width=230),
+        **{m: st.column_config.TextColumn(width=200) for m in models}}))
+
+    section("Where each model disagrees with the label")
+    per = []
+    labels = {r["report_id"]: r for m in models for r in res[m]}
+    for rid in sorted(labels):
+        e = labels[rid]
+        cells = {m: label_disagreements([r for r in res[m] if r["report_id"] == rid]) if res[m] else "n/a" for m in models}
+        if any(not v.startswith("agrees") for v in cells.values()):
+            per.append({"Report": rid, "Label": f"{e['expected_subsystem']} / {e['expected_severity']} / "
+                                                 f"{'software' if e['expected_software_cause'] else 'not software'}", **cells})
+    f3res = {m: queries.related_eval_results(runs[m][1]["run_id"]) if runs[m][1] else [] for m in models}
+    for cid in sorted({r["candidate_id"] for rs in f3res.values() for r in rs}, reverse=True):
+        cells, expected = {}, None
+        for m in models:
+            rs = [r for r in f3res[m] if r["candidate_id"] == cid]
+            expected = bool(rs[0]["expected"]) if rs else expected
+            wrong = [r for r in rs if r["proposed"] is None or bool(r["proposed"]) != bool(r["expected"])]
+            cells[m] = ("n/a" if not rs else f"agrees ({len(rs)}/{len(rs)})" if not wrong else
+                        f"{'missed' if expected else 'proposed'} in {len(wrong)} of {len(rs)} iterations")
+        if any(not v.startswith(("agrees", "n/a")) for v in cells.values()):
+            per.append({"Report": cid, "Label": "Function 3: same symptom" if expected else "Function 3: not related",
+                        **cells})
+    if per:
+        st.dataframe(per, hide_index=True, **table_kwargs(per, wrap=True, column_config={
+            "Report": st.column_config.TextColumn(width=80), "Label": st.column_config.TextColumn(width=220),
+            **{m: st.column_config.TextColumn(width=380) for m in models}}))
+        st.caption("Function 1: answers that differ from the label in any field, with how many runs gave each and "
+                   "whether the run still passes (severity within 1 counts as a pass). Reports where every model "
+                   "matched the label in every run are left out. Function 3: candidates a model got wrong.")
+    else:
+        st.caption("Every model matched every label in every run.")
+    st.divider()
+
+
+
 def page_evals():
-    run = queries.latest_eval_run()
+    model_comparison_section()
+    run = queries.latest_eval_run(model=MODEL)  # the app's model; other models appear in the comparison
     if run is None:
         st.info("No eval run yet. Run `python evals.py` from the terminal.")
         related_eval_section()
@@ -1477,7 +1575,7 @@ def r0055_note(results):
 
 
 def related_r0055():
-    run = queries.latest_related_eval_run()
+    run = queries.latest_related_eval_run(model=MODEL)
     rs = [r for r in queries.related_eval_results(run["run_id"]) if r["candidate_id"] == "R-0055"] if run else []
     if not rs:
         return ""
@@ -1487,7 +1585,7 @@ def related_r0055():
 
 def related_eval_section():
     st.subheader("Function 3: find related reports")
-    run = queries.latest_related_eval_run()
+    run = queries.latest_related_eval_run(model=MODEL)
     if run is None:
         st.info("No Function 3 eval run yet. Run `python evals.py --only related` from the terminal.")
         return

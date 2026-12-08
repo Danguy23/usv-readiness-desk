@@ -387,9 +387,11 @@ def recent_ai_log(limit=20, conn=None) -> list[dict]:
         return _rows(c.execute("SELECT * FROM ai_log ORDER BY log_id DESC LIMIT ?", (limit,)))
 
 
-def latest_eval_run(conn=None) -> dict | None:
+def latest_eval_run(model=None, conn=None) -> dict | None:
+    """The latest Function 1 eval run (of `model`, if given)."""
     with _conn(conn) as c:
-        row = c.execute("SELECT * FROM eval_run ORDER BY run_id DESC LIMIT 1").fetchone()
+        row = c.execute("SELECT * FROM eval_run" + (" WHERE model = ?" if model else "")
+                        + " ORDER BY run_id DESC LIMIT 1", (model,) if model else ()).fetchone()
         return dict(row) if row else None
 
 
@@ -400,12 +402,50 @@ def eval_results(run_id, conn=None) -> list[dict]:
         ))
 
 
-def latest_related_eval_run(conn=None) -> dict | None:
+def latest_related_eval_run(model=None, conn=None) -> dict | None:
+    """The latest Function 3 eval run (of `model`, if given)."""
     with _conn(conn) as c:
         if not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'related_eval_run'").fetchone():
             return None
-        row = c.execute("SELECT * FROM related_eval_run ORDER BY run_id DESC LIMIT 1").fetchone()
+        row = c.execute("SELECT * FROM related_eval_run" + (" WHERE model = ?" if model else "")
+                        + " ORDER BY run_id DESC LIMIT 1", (model,) if model else ()).fetchone()
         return dict(row) if row else None
+
+
+def eval_models(conn=None) -> list[str]:
+    """Models with at least one metered eval run (calls recorded), by name."""
+    with _conn(conn) as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'eval_call'").fetchone():
+            return []
+        rows = c.execute(
+            "SELECT model, MIN(started_at) AS first FROM ("
+            " SELECT r.model, r.started_at FROM eval_run r JOIN eval_call k ON k.suite = 'assess' AND k.run_id = r.run_id"
+            " UNION ALL"
+            " SELECT r.model, r.started_at FROM related_eval_run r"
+            " JOIN eval_call k ON k.suite = 'related' AND k.run_id = r.run_id)"
+            " GROUP BY model ORDER BY model").fetchall()
+        return [r[0] for r in rows]
+
+
+def latest_metered_run(suite, model, conn=None) -> dict | None:
+    """The latest eval run of `model` for a suite ('assess' = Function 1, 'related' = Function 3) whose
+    calls were recorded, with call stats: calls, median latency per call, mean tokens per call."""
+    table = {"assess": "eval_run", "related": "related_eval_run"}[suite]
+    with _conn(conn) as c:
+        row = c.execute(f"SELECT * FROM {table} r WHERE model = ? AND EXISTS (SELECT 1 FROM eval_call k"
+                        " WHERE k.suite = ? AND k.run_id = r.run_id) ORDER BY run_id DESC LIMIT 1",
+                        (model, suite)).fetchone()
+        if row is None:
+            return None
+        calls = _rows(c.execute("SELECT latency_ms, input_tokens, output_tokens FROM eval_call"
+                                " WHERE suite = ? AND run_id = ?", (suite, row["run_id"])))
+    lat = sorted(k["latency_ms"] for k in calls)
+    mid = len(lat) // 2
+    mean = lambda key: (sum(k[key] for k in calls if k[key] is not None) / n
+                        if (n := sum(k[key] is not None for k in calls)) else None)
+    return {**dict(row), "calls": len(calls),
+            "median_latency_ms": (lat[mid] if len(lat) % 2 else (lat[mid - 1] + lat[mid]) / 2) if lat else None,
+            "input_tokens_per_call": mean("input_tokens"), "output_tokens_per_call": mean("output_tokens")}
 
 
 def related_eval_results(run_id, conn=None) -> list[dict]:

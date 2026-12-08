@@ -378,3 +378,11 @@ The audit gained three checks for this round: values that overflow their input (
 - Function 3: Sonnet precision 8/8, recall 8/9, exact set 2/3; Opus 9/9, 9/9, 3/3. Neither proposed the decoy R-0061.
 - Calls and cost drivers: Function 1 median latency per call 2.5 s (Sonnet) vs 3.9 s (Opus), 738 input tokens per call for both, output 280 vs 427; Function 3 3.6 s vs 3.7 s, 1,433 input, output 434 vs 387. The Opus run made 33 API calls (30 + 3, no resends); the Sonnet run 33 as well.
 - The demo default stays claude-sonnet-5-5 and the demo recordings were not regenerated. The Evals page's detail sections show the app's model; the comparison is in 2c.
+
+### 2c. Model comparison on the Evals page
+- A "Model comparison" section opens the Evals page whenever a second model has a metered run: the app's model (claude-sonnet-5-5) first, then each other model, from each model's latest metered run per function (`queries.latest_metered_run`).
+- Per function (one table): Function 1 runs passed, reports passed, subsystem, severity exact, severity within 1, software cause; Function 3 precision, recall, exact set; for both, API calls, median latency per call and mean input and output tokens per call (from `eval_call`; a resend is a call).
+- Per report (second table): Function 1 reports where a model's answer differs from the label in any field, grouped by answer with run counts and whether the run still passes (severity within 1); Function 3 candidates a model missed or wrongly proposed. Reports every model got right in every run are left out and say so.
+- The detail sections below the comparison (Function 1 and Function 3) stay on the app's model; `latest_eval_run` and `latest_related_eval_run` take the model, so another model's newer run never replaces them.
+- Layout follows DESIGN.md: section labels, capitalised muted table headers, fixed widths that fit 1280 px, wrapped rows for the disagreement text. Tests: `tests/test_model_comparison.py` builds two metered runs with fake clients and checks both tables and that the details stay on the app's model.
+- Visual audit of every page (the Evals page included) at 1920x1080 and 1280x720: clean; the comparison tables fit 1280 px without a sideways scroll.
