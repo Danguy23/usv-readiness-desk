@@ -87,7 +87,8 @@ def api_key(env_file=ENV_FILE):
     """ANTHROPIC_API_KEY from Streamlit secrets, else the environment, else the git-ignored .env file.
 
     The value is returned to the caller (ai.py, for model calls only; the app only checks that it
-    exists). It is never displayed, logged, written to os.environ, or stored in code or the db.
+    exists). It is never displayed, logged, or stored in code or the db, and this code never writes it to
+    os.environ (Streamlit itself copies top-level secrets into os.environ when it loads a secrets file).
     Returns None if absent.
     """
     key = _secret("ANTHROPIC_API_KEY")
