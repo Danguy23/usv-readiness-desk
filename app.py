@@ -7,6 +7,7 @@ import hmac
 import html
 import json
 import os
+import re
 
 import streamlit as st
 
@@ -37,13 +38,17 @@ SEVERITY_LABELS = {  # Function 1's scale (aip_prompts.md), shortened for picker
     3: "3 cannot sail until fixed (incl. nav or propulsion lost for minutes or needing intervention)",
     4: "4 immediate safety risk",
 }
+# In the picker, 3 is shortened so it fits a laptop-width column (a picker shows its value on one line);
+# the rest of its definition sits under the picker.
+SEVERITY_PICK = {**SEVERITY_LABELS, 3: "3 cannot sail until fixed"}
+SEVERITY_3_NOTE = "3 includes navigation or propulsion lost for minutes, or needing intervention."
 
 ONTOLOGY_DOT = """
 digraph ontology {
   rankdir=LR; bgcolor="transparent";
-  node [shape=box, style="rounded,filled", fillcolor="#24272B", color="#5A8DBE", fontcolor="#D5D8DC",
-        fontname="Helvetica", fontsize=11];
-  edge [color="#6B7178", fontcolor="#9AA0A6", fontname="Helvetica", fontsize=9, dir=both, arrowtail=none];
+  node [shape=box, style="rounded,filled", fillcolor="#16161A", color="#3A3A44", fontcolor="#E6E6EB",
+        fontname="Helvetica", fontsize=11, penwidth=1];
+  edge [color="#4A4A55", fontcolor="#9A9AA6", fontname="Helvetica", fontsize=9, dir=both, arrowtail=none, penwidth=1];
   SoftwareBuild [label="Software Build"];
   Vessel; FaultReport [label="Fault Report"]; Sortie; HoldDecision [label="Hold Decision"];
   Vessel -> SoftwareBuild [label="runs build"];
@@ -61,76 +66,198 @@ digraph ontology {
 
 STATUS_COLORS = {
     "Ready": "green", "Held": "red", "Covered": "green", "Uncovered": "red",
-    "Unreviewed": "gray", "Proposed": "orange", "Confirmed": "blue",
+    "Unreviewed": "gray", "Proposed": "orange", "Confirmed": "green",
     "Accepted": "red", "Rejected": "gray", "Hold": "red", "Monitor": "orange",
     "Implicated": "red", "Cleared": "green", "Lifted": "green",
 }
-PILL_HEX = {"green": "#58A57A", "red": "#C96B6B", "orange": "#C9A04E", "blue": "#5A8DBE", "gray": "#8B9096"}
+PILL_HEX = {"green": "#4FBF8B", "red": "#E8706B", "orange": "#E3A64B", "gray": "#8D8D99"}  # the status palette
+NAV_GROUPS = [("Work", PAGES[:3]), ("Data", PAGES[3:])]  # sidebar groups, in PAGES order
+ID_RE = re.compile(r"(R-\d{4}|USV-\d{2}|S-\d{3}|\d+\.\d+\.\d+|#\d+|\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?)")
 
 STYLE = """
 <style>
-/* Wide layout: content fills a laptop or desktop screen, capped on very wide ones. */
-.block-container {padding: 1.6rem 2.25rem 2.5rem 2.25rem !important; max-width: 1760px;}
-h1 {letter-spacing: .01em; padding-bottom: .1rem;}
-h2 {color: #AEB5BD; padding-top: .2rem;}
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {font-size: .78rem;}
-div[data-testid="stVerticalBlock"] {gap: .55rem;}
-.section-h {font-size: .76rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #9AA3AD;
-            border-bottom: 1px solid #34383E; padding: 0 0 4px; margin: 10px 0 4px;}
-table.props {width: 100%; border-collapse: collapse; font-size: .93rem; margin: 0 0 .4rem 0; border: none;}
-table.props th, table.props td {border: none; border-bottom: 1px solid #2C3035; padding: 4px 10px; vertical-align: top;}
-table.props th {text-align: left; font-weight: 500; color: #9AA3AD; width: 30%; white-space: nowrap;
-                background: #212428;}
-table.props td {color: #D5D8DC; word-break: break-word;}
+/* ---- tokens: near-black page, slightly lighter panels, 1px low-contrast borders, one soft-purple accent */
+:root {
+  --bg: #0A0A0C; --panel: #111114; --panel-2: #16161A; --border: #232329; --border-2: #2F2F37;
+  --text: #E6E6EB; --muted: #9A9AA6; --faint: #6E6E7A;
+  --accent: #A895F9; --accent-2: #C7BBFF; --nav-active: #241C3E; --nav-active-text: #E9E3FF;
+  --green: #4FBF8B; --amber: #E3A64B; --red: #E8706B; --gray: #8D8D99;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sidebar: 232px; --rail: 64px;
+}
+
+/* ---- page: header is a small monospace kicker (app name) over the page title */
+.block-container {padding: 2rem 2.5rem 3rem 2.5rem !important; max-width: 1760px;}
+[data-testid="stMain"] h1 {font-family: var(--mono); font-size: .72rem !important; font-weight: 500 !important;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--faint); padding: 0 0 .15rem !important;}
+[data-testid="stMain"] h2 {letter-spacing: -.02em; padding: .15rem 0 0 !important;}
+/* the page header (kicker + title) ends in a hairline, as on a settings page */
+[data-testid="stMain"] [data-testid="stHeading"]:has(h2) {border-bottom: 1px solid var(--border); padding-bottom: 1rem;
+  margin-bottom: .5rem;}
+[data-testid="stMain"] h3 {letter-spacing: -.005em;}
+[data-testid="stHeaderActionElements"] {display: none;}
+div[data-testid="stVerticalBlock"] {gap: .65rem;}
+hr {border-color: var(--border) !important; margin: 1.6rem 0 !important;}
+[data-testid="stCaptionContainer"] {color: var(--muted);}
+.muted {color: var(--faint);}
+.mono {font-family: var(--mono); font-size: .88em; letter-spacing: -.01em;}
+
+/* ---- section labels: small uppercase monospace over a hairline */
+.section-h {font-family: var(--mono); font-size: .7rem; font-weight: 500; letter-spacing: .13em; text-transform: uppercase;
+  color: var(--faint); border-bottom: 1px solid var(--border); padding: 0 0 7px; margin: 16px 0 8px;}
+/* Markdown blocks carry a -1rem bottom margin, which pulled whatever follows a section label up over its
+   rule (the Actions buttons sat on the line). Section labels and link prefixes keep their own margin. */
+[data-testid="stMarkdownContainer"]:has(> .section-h), [data-testid="stMarkdownContainer"]:has(> .link-prefix),
+[data-testid="stMarkdownContainer"]:has(> .set-head) {margin-bottom: 0 !important;}
+
+/* ---- settings-style sections: title and one-line description left, content right */
+[class*="st-key-set-"] {border-top: 1px solid var(--border); padding: 1.7rem 0 1.5rem;}
+.set-head {padding-right: 1rem;}
+.set-title {font-weight: 600; font-size: 1rem; color: var(--text); margin-bottom: .3rem;}
+.set-desc {font-size: .86rem; color: var(--muted); line-height: 1.5;}
+
+/* ---- panels */
+[class*="st-key-panel-"] {background: var(--panel); border-color: var(--border) !important; border-radius: 8px !important;
+  padding: 18px 20px !important;}
+/* the graph's canvas is the page colour, so its panel is too */
+.st-key-panel-graph {background: var(--bg);}
+[data-testid="stMetric"] {background: var(--panel); border-color: var(--border) !important; border-radius: 8px !important;
+  padding: 16px 20px !important;}
+[data-testid="stMetricLabel"] p {font-family: var(--mono); font-size: .7rem !important; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--faint);}
+[data-testid="stExpander"] details {background: var(--panel); border-color: var(--border) !important; border-radius: 8px !important;}
+[data-testid="stExpander"] summary:hover {color: var(--text);}
+[data-testid="stAlertContainer"] {background: var(--panel) !important; border: 1px solid var(--border); border-radius: 8px;
+  border-left-width: 3px;}
+[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li {color: var(--text) !important;}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {border-left-color: var(--accent);}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {border-left-color: var(--green);}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {border-left-color: var(--amber);}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {border-left-color: var(--red);}
+[data-testid="stAlertContainer"] [data-testid^="stAlertContent"] {color: var(--text);}
+
+/* ---- property panels */
+table.props {width: 100%; border-collapse: separate; border-spacing: 0; font-size: .92rem; margin: 0 0 .4rem 0;
+  border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel);}
+table.props th, table.props td {border: none; border-bottom: 1px solid var(--border); padding: 7px 12px; vertical-align: top;}
+table.props th {text-align: left; font-weight: 500; color: var(--muted); width: 32%; white-space: nowrap; background: transparent;}
+table.props td {color: var(--text); word-break: break-word;}
 table.props tr:last-child th, table.props tr:last-child td {border-bottom: none;}
-.pill {display: inline-block; padding: 0 .6em; border-radius: 999px; font-size: .82rem; font-weight: 600;
-       line-height: 1.55; border: 1px solid; white-space: nowrap;}
-.pill-green {color: #8FD0A9; background: rgba(88,165,122,.16); border-color: rgba(88,165,122,.5);}
-.pill-red {color: #E39A9A; background: rgba(201,107,107,.16); border-color: rgba(201,107,107,.5);}
-.pill-orange {color: #E2C07E; background: rgba(201,160,78,.16); border-color: rgba(201,160,78,.5);}
-.pill-blue {color: #9DC0E2; background: rgba(90,141,190,.18); border-color: rgba(90,141,190,.55);}
-.pill-gray {color: #B5BAC0; background: rgba(139,144,150,.14); border-color: rgba(139,144,150,.45);}
-.muted {color: #7C838B;}
-/* Icon rail: a narrow sidebar of icon buttons; names show as tooltips. */
-section[data-testid="stSidebar"] {width: 72px !important; min-width: 72px !important; max-width: 72px !important;}
+
+/* ---- status pills: tinted, rounded, a check for good states and a dot for the rest */
+.pill {display: inline-flex; align-items: center; gap: .38em; padding: .05em .62em; border-radius: 999px; font-size: .78rem;
+  font-weight: 500; line-height: 1.55; white-space: nowrap; border: 1px solid transparent; vertical-align: .05em;}
+.pill::before {content: ""; width: .42em; height: .42em; border-radius: 50%; background: currentColor; flex: none;}
+.pill-green::before {content: "✓"; width: auto; height: auto; background: none; font-size: .95em; font-weight: 700;}
+.pill-green {color: #86D9B2; background: rgba(79,191,139,.12); border-color: rgba(79,191,139,.28);}
+.pill-orange {color: #EEC487; background: rgba(227,166,75,.12); border-color: rgba(227,166,75,.28);}
+.pill-red {color: #F2A19C; background: rgba(232,112,107,.12); border-color: rgba(232,112,107,.28);}
+.pill-gray {color: #B6B6C0; background: rgba(141,141,153,.12); border-color: rgba(141,141,153,.26);}
+.stMarkdownBadge {border-radius: 999px !important; padding: .05em .62em !important; font-size: .78rem !important; font-weight: 500;}
+
+/* ---- buttons: primary is a solid light fill, secondary is outlined; one height for both */
+[data-testid="stMain"] button[data-testid="stBaseButton-primary"],
+[data-testid="stMain"] button[data-testid="stBaseButton-secondary"] {min-height: 2.3rem; padding: .3rem .95rem;
+  border-radius: 6px; font-weight: 500; box-shadow: none;}
+[data-testid="stMain"] button[data-testid="stBaseButton-primary"] p,
+[data-testid="stMain"] button[data-testid="stBaseButton-secondary"] p {font-size: .9rem; font-weight: 500;}
+[data-testid="stMain"] button[data-testid="stBaseButton-primary"] {background: #ECEBF3; border: 1px solid #ECEBF3; color: #0A0A0C;}
+[data-testid="stMain"] button[data-testid="stBaseButton-primary"]:hover {background: #FFFFFF; border-color: #FFFFFF; color: #0A0A0C;}
+[data-testid="stMain"] button[data-testid="stBaseButton-secondary"] {background: transparent; border: 1px solid var(--border-2); color: var(--text);}
+[data-testid="stMain"] button[data-testid="stBaseButton-secondary"]:hover {background: var(--panel-2); border-color: #4A4A55; color: var(--text);}
+[data-testid="stMain"] button:disabled {opacity: .45;}
+/* object links: accent colour, monospace ids */
+[data-testid="stMain"] button[data-testid="stBaseButton-tertiary"] {color: var(--accent); font-family: var(--mono);
+  padding: 0 .3rem; min-height: 1.8rem; font-size: .86rem;}
+[data-testid="stMain"] button[data-testid="stBaseButton-tertiary"] p {font-size: inherit; font-family: inherit;}
+[data-testid="stMain"] button[data-testid="stBaseButton-tertiary"]:hover {color: var(--accent-2); text-decoration: underline;}
+.link-prefix {font-size: .86rem; color: var(--muted); white-space: nowrap;}
+.link-rel {min-width: 10.5rem;}
+
+/* ---- sidebar: brand, uppercase monospace group labels, icon + text items, muted purple for the active one */
+section[data-testid="stSidebar"] {width: var(--sidebar) !important; min-width: var(--sidebar) !important;
+  max-width: var(--sidebar) !important;}
 [data-testid="stSidebarHeader"], [data-testid="stSidebarCollapseButton"],
 [data-testid="stSidebarResizeHandle"] {display: none !important;}
-[data-testid="stSidebarUserContent"] {padding: 1.1rem 0 0 0 !important;}
-.st-key-rail, .st-key-rail_bottom {align-items: center; gap: .35rem;}
-.st-key-rail [data-testid="stButton"], .st-key-rail_bottom [data-testid="stButton"] {width: 44px !important;}
-.st-key-rail button, .st-key-rail_bottom button {width: 44px !important; min-width: 44px !important;
-    height: 44px !important; min-height: 44px !important; padding: 0 !important; border-radius: 8px !important;
-    justify-content: center;}
-.st-key-rail button span, .st-key-rail_bottom button span {font-size: 1.45rem;}
-.st-key-rail button[data-testid="stBaseButton-tertiary"], .st-key-rail_bottom button[data-testid="stBaseButton-tertiary"] {
-    color: #9AA3AD;}
-.st-key-rail button[data-testid="stBaseButton-tertiary"]:hover,
-.st-key-rail_bottom button[data-testid="stBaseButton-tertiary"]:hover {color: #E6E8EB; background: #2A2E33;
-    text-decoration: none;}
-.st-key-rail button[data-testid="stBaseButton-primary"] {box-shadow: inset 3px 0 0 #A9C6E2;}
-.st-key-rail_bottom {position: fixed; bottom: 14px; left: 0; width: 72px;}
-.rail-model {font-size: .62rem; line-height: 1.25; color: #8B9096; text-align: center; word-break: break-all;
-    padding: 0 4px;}
-.link-prefix {font-size: .88rem; color: #9AA3AD; white-space: nowrap;}
-.link-rel {min-width: 10.5rem;}
-button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .3rem; min-height: 1.8rem;
-                                             font-size: .93rem;}
-button[data-testid="stBaseButton-tertiary"]:hover {color: #A9C6E2; text-decoration: underline;}
-button[data-testid="stBaseButton-tertiary"] p {font-size: inherit;}
-/* Markdown blocks carry a negative bottom margin; in a link row it would pull the prefix above the links. */
-[data-testid="stMarkdownContainer"]:has(> .link-prefix) {margin-bottom: 0 !important;}
+[data-testid="stSidebarUserContent"] {padding: 1.2rem .75rem 0 .75rem !important;}
+.nav-brand {font-weight: 600; font-size: .95rem; color: var(--text); padding: 0 .55rem .3rem; white-space: nowrap;}
+.nav-brand small {display: block; font-family: var(--mono); font-size: .62rem; font-weight: 500; letter-spacing: .13em;
+  color: var(--faint); text-transform: uppercase; margin-top: .2rem;}
+.nav-group {font-family: var(--mono); font-size: .64rem; font-weight: 500; letter-spacing: .15em; color: var(--faint);
+  text-transform: uppercase; padding: .85rem .55rem .2rem;}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"]:has(> .nav-group),
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"]:has(> .nav-brand),
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"]:has(> .rail-model) {margin-bottom: 0 !important;}
+.st-key-rail {gap: .12rem;}
+.st-key-rail [data-testid="stButton"], .st-key-rail_bottom [data-testid="stButton"] {width: 100% !important;}
+.st-key-rail button, .st-key-rail_bottom button {width: 100% !important; height: 2.2rem !important; min-height: 2.2rem !important;
+  justify-content: flex-start !important; padding: 0 .6rem !important; border-radius: 6px !important; border: none !important;
+  gap: .65rem; color: var(--muted) !important; background: transparent !important; box-shadow: none !important;}
+.st-key-rail button span, .st-key-rail_bottom button span {font-size: 1.15rem;}
+.st-key-rail button::after, .st-key-rail_bottom button::after {font-family: Inter, sans-serif; font-size: .9rem;
+  font-weight: 500; white-space: nowrap; letter-spacing: -.005em;}
+.st-key-rail button:hover, .st-key-rail_bottom button:hover {background: var(--panel-2) !important; color: var(--text) !important;
+  text-decoration: none !important;}
+.st-key-rail button[data-testid="stBaseButton-primary"] {background: var(--nav-active) !important;
+  color: var(--nav-active-text) !important;}
+.st-key-rail button[data-testid="stBaseButton-primary"] span {color: var(--accent);}
+.st-key-rail_bottom {position: fixed; bottom: 14px; left: 0; width: var(--sidebar); padding: 0 .75rem; gap: .2rem;}
+.st-key-reset button::after {content: "Reset demo";}
+.rail-model {font-family: var(--mono); font-size: .64rem; line-height: 1.3; color: var(--faint); padding: .35rem .6rem 0;
+  word-break: break-all; border-top: 1px solid var(--border); margin-top: .35rem;}
+.rail-model .short {display: none;}
+
+/* Laptops and tablets: the sidebar collapses to an icon rail (names stay as tooltips). */
+@media (min-width: 768px) and (max-width: 1439px) {
+  .block-container {padding-left: 1.25rem !important; padding-right: 1.25rem !important;}
+  section[data-testid="stSidebar"] {width: var(--rail) !important; min-width: var(--rail) !important; max-width: var(--rail) !important;}
+  [data-testid="stSidebarUserContent"] {padding: 1rem .55rem 0 .55rem !important;}
+  .nav-brand {display: none;}
+  .nav-group {font-size: 0; padding: 0; margin: .55rem .25rem .45rem; border-top: 1px solid var(--border);}
+  .st-key-rail > div:nth-child(2) .nav-group {border-top: none; margin: 0;}  /* no rule above the first group */
+  .st-key-rail button, .st-key-rail_bottom button {justify-content: center !important; padding: 0 !important;}
+  .st-key-rail button::after, .st-key-rail_bottom button::after {display: none;}
+  .st-key-rail_bottom {width: var(--rail); padding: 0 .55rem;}
+  .rail-model {text-align: center; padding: .35rem 0 0;}
+  .rail-model .full {display: none;}
+  .rail-model .short {display: inline;}
+}
+
+/* Touch screens show a table's toolbar all the time, above its top edge: leave room so it does not
+   cover the line before the table. */
+@media (hover: none) {
+  .stElementContainer:has(> [data-testid="stDataFrame"]), .stElementContainer:has(> div > [data-testid="stDataFrame"])
+    {margin-top: 2.4rem;}
+}
 /* Phones: less padding; prefixes no longer reserve a column. */
 @media (max-width: 640px) {
-  .block-container {padding: 1rem .9rem 2rem .9rem !important;}
+  .block-container {padding: 3.25rem .75rem 2rem .75rem !important;}  /* clears Streamlit's top bar (the » button) */
   .link-rel {min-width: 0;}
+  [class*="st-key-panel-"] {padding: 14px 14px !important;}
+  /* a picker shows its value on one line: the report picker's "id · time · hull · status" fits at 13 px */
+  [data-testid="stSelectbox"] input {font-size: .8rem !important;}
 }
 </style>
 """
 
 
 def badge(value):
-    """Markdown status pill (Streamlit badge) in the status colour."""
-    return f":{STATUS_COLORS.get(value, 'gray')}-badge[{value}]"
+    """Markdown status pill (Streamlit badge) in the status colour, with a check for good states and a dot
+    for the rest (same rule as the HTML pills)."""
+    color = STATUS_COLORS.get(value, "gray")
+    return f":{color}-badge[{'✓' if color == 'green' else '•'} {value}]"
+
+
+def nav_label_css():
+    """Sidebar item names. The nav buttons keep an empty label and the page name as tooltip (the icon rail
+    on narrow screens shows only the icon), so the name is drawn by CSS on wide screens."""
+    rules = [f".st-key-{re.sub(r'[^A-Za-z0-9_-]', '-', 'nav:' + p)} button::after {{content: \"{p}\";}}" for p in PAGES]
+    return "<style>" + "\n".join(rules) + "</style>"
+
+
+def is_id(value) -> bool:
+    """Ids, hull numbers, build versions and timestamps (alone or as a comma list) are set in monospace."""
+    return all(ID_RE.fullmatch(part.strip()) for part in str(value).split(",")) if str(value).strip() else False
 
 
 def pill_html(value):
@@ -138,9 +265,9 @@ def pill_html(value):
     return f"<span class='pill pill-{color}'>{html.escape(str(value))}</span>"
 
 
-def pill_column(label, options):
+def pill_column(label, options, **kwargs):
     """Table column that shows a status as a coloured pill (cell value: [status])."""
-    return st.column_config.MultiselectColumn(label, options=options, color=[STATUS_COLORS[o] for o in options])
+    return st.column_config.MultiselectColumn(label, options=options, color=[STATUS_COLORS[o] for o in options], **kwargs)
 
 
 def properties(pairs):
@@ -151,10 +278,35 @@ def properties(pairs):
             shown = value[1]
         elif value is None or value == "":
             shown = "<span class='muted'>none</span>"
+        elif is_id(value):
+            shown = f"<span class='mono'>{html.escape(str(value))}</span>"
         else:
             shown = html.escape(str(value))
         rows.append(f"<tr><th>{html.escape(key)}</th><td>{shown}</td></tr>")
     st.markdown(f"<table class='props'>{''.join(rows)}</table>", unsafe_allow_html=True)
+
+
+def panel(*parts):
+    """A bordered panel. Its key (unique per run) gives it the st-key-panel-* class the stylesheet draws panels with."""
+    return st.container(border=True, key="panel-" + "-".join(str(p) for p in parts))
+
+
+def settings_section(title, description, key):
+    """Settings-style section: title and a one-line description on the left, the content on the right.
+    Returns the right-hand column."""
+    with st.container(key=f"set-{key}"):
+        left, right = st.columns([1, 2.6], gap="large")
+        left.markdown(f"<div class='set-head'><div class='set-title'>{html.escape(title)}</div>"
+                      f"<div class='set-desc'>{html.escape(description)}</div></div>", unsafe_allow_html=True)
+    return right
+
+
+def heading_row(title):
+    """A subheader with an action on the same line: the action sits at the right edge, centred on the heading.
+    Returns the container to put the button in."""
+    head, right = st.columns([3, 1], vertical_alignment="center")
+    head.subheader(title)
+    return right.container(horizontal=True, horizontal_alignment="right")
 
 
 def section(title):
@@ -304,7 +456,23 @@ def table_kwargs(rows, wrap=None, **kwargs):
         kwargs["column_config"] = cfg
     if len(rows) <= 20:
         kwargs.setdefault("height", ROW_H + row_h * len(rows) + 3)  # header keeps the plain row height
+    kwargs["column_config"] = upper_headers(rows, kwargs.get("column_config"))
     return {"row_height": row_h, **kwargs}
+
+
+def upper_headers(rows, column_config):
+    """Header labels in capitals (the table header style); the data keys, and any label or settings a column
+    already has, are kept."""
+    cfg = dict(column_config or {})
+    for col in (rows[0] if rows else {}):
+        spec = cfg.get(col)
+        if spec is None:
+            cfg[col] = {"label": col.upper()}
+        elif isinstance(spec, str):
+            cfg[col] = {"label": spec.upper()}
+        elif isinstance(spec, dict):
+            cfg[col] = {**spec, "label": (spec.get("label") or col).upper()}
+    return cfg
 
 
 def id_table(rows, key, wrap=None, **kwargs):
@@ -339,10 +507,11 @@ def assessment_fields(report, prefix=""):
         placeholder="Choose a subsystem", key=vkey(f"{prefix}subsystem:{k}"),
     )
     severity = st.selectbox(
-        "Severity", [1, 2, 3, 4], format_func=SEVERITY_LABELS.get,
+        "Severity", [1, 2, 3, 4], format_func=SEVERITY_PICK.get,
         index=report["severity"] - 1 if proposed else None,
         placeholder="Choose a severity", key=vkey(f"{prefix}severity:{k}"),
     )
+    st.caption(SEVERITY_3_NOTE)
     software_cause = st.checkbox(
         "Software cause", value=bool(report["software_cause"]) if proposed else False, key=vkey(f"{prefix}software:{k}")
     )
@@ -371,7 +540,7 @@ def page_review_queue(key_ok):
     )
     report = by_id[rid]
     vessel = queries.get_vessel(report["hull_id"])
-    left, right = st.columns(2)
+    left, right = st.columns([1.2, 1])  # the left side holds the narrative table
 
     with left:
         st.subheader(f"{rid} · {report['review_status']}")
@@ -391,7 +560,8 @@ def page_review_queue(key_ok):
         st.markdown(f"{report['hull_id']}'s reports in the 14 days before this one: **{len(prior)}**")
         if prior:
             id_table([{"Report": p["report_id"], "Time": fmt_time(p["reported_at"]), "Narrative": p["narrative"]}
-                      for p in prior], "prior")
+                      for p in prior], "prior", column_config={  # with the narrative's 400 px: fits a laptop's left column
+                          "Report": st.column_config.TextColumn(width=70), "Time": st.column_config.TextColumn(width=136)})
 
     with right:
         proposed = report["review_status"] == "Proposed"
@@ -480,10 +650,9 @@ def page_exposure(key_ok):
     st.divider()
     exposed = queries.compute_exposed_hulls(rid)
     exposure = queries.get_exposure(rid)
-    head, button = st.columns([3, 1])
-    head.subheader(f"Exposed hulls ({len(exposed)})")
+    button = heading_row(f"Exposed hulls ({len(exposed)})")
     if exposure and exposure["model"].endswith("(recorded)"):
-        head.caption(RECORDED)
+        st.caption(RECORDED)
     if button.button("Explain exposure with AI", key="explain", disabled=not key_ok or not exposed):
         with st.spinner("Asking the model..."):
             run_action(ai.explain_exposure, rid, client=ai_client(), success="Recommendations saved.")
@@ -509,15 +678,21 @@ def page_exposure(key_ok):
             for h in exposed
         ],
         "exposed",
-        column_config={"Status": pill_column("Status", ["Ready", "Held"]),
-                       "AI recommendation": pill_column("AI recommendation", ["Hold", "Monitor"]),
-                       # Short headers (full meaning on hover) so all twelve columns fit a 1280 px screen.
+        # Short headers (full meaning on hover) and widths that fit each capitalised header: all twelve columns
+        # fit a 1280 px screen (they sum to 1172 px) and stretch on wider ones.
+        column_config={"Hull": st.column_config.TextColumn(width=62), "Class": st.column_config.TextColumn(width=70),
+                       "Detachment": st.column_config.TextColumn(width=110),
+                       "Status": pill_column("Status", ["Ready", "Held"], width=78),
                        "Comms dropouts (7d)": st.column_config.NumberColumn(
-                           "Dropouts 7d", help="Comms dropouts in the last 7 days"),
+                           "Dropouts 7d", help="Comms dropouts in the last 7 days", width=112),
                        "Own reports (14d)": st.column_config.NumberColumn(
-                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one"),
+                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one", width=112),
                        "Same symptom (confirmed)": st.column_config.TextColumn(
-                           "Same symptom", help="The hull's reports a person confirmed as the same symptom")},
+                           "Same symptom", help="The hull's reports a person confirmed as the same symptom", width=134),
+                       "AI recommendation": pill_column("AI rec.", ["Hold", "Monitor"], width=80,
+                                                        help="AI recommendation: Hold or Monitor"),
+                       "Tomorrow": st.column_config.TextColumn(width=138), "Area": st.column_config.TextColumn(width=108),
+                       "Sea state": st.column_config.TextColumn(width=88), "Priority": st.column_config.TextColumn(width=80)},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
     st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Only the ones a person "
@@ -525,7 +700,7 @@ def page_exposure(key_ok):
 
     for h in exposed:
         hid = h["hull_id"]
-        with st.container(border=True):
+        with panel("hull", hid):
             sortie = (f"{h['sortie_id']}, {h['operating_area']}, sea state {h['sea_state']}, priority {h['priority']}"
                       if h["sortie_id"] else "no sortie tomorrow")
             st.markdown(f"**{hid}** {badge(h['status'])} · tomorrow: {sortie}")
@@ -580,8 +755,7 @@ def related_panel(rid, report, build, key_ok, who):
     proposals = related["proposals"] if related else {}
     links = {l["related_id"]: l for l in queries.same_symptom_links(rid)}
 
-    head, button = st.columns([3, 1])
-    head.subheader(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
+    button = heading_row(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
     if button.button("Find related reports with AI", key="find_related", disabled=not key_ok or not candidates):
         with st.spinner("Asking the model..."):
             run_action(ai.find_related, rid, client=ai_client(),
@@ -602,9 +776,12 @@ def related_panel(rid, report, build, key_ok, who):
             for r in candidates
         ],
         "build_reports",
-        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"]),
-                       "Reviewed as": st.column_config.TextColumn(width=200),
-                       "AI: same symptom": st.column_config.TextColumn(width=250)},
+        # widths sum to 1114 px: every column fits a 1280 px screen and stretches on wider ones
+        column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"], width=110),
+                       "Report": st.column_config.TextColumn(width=72), "Hull": st.column_config.TextColumn(width=66),
+                       "Time": st.column_config.TextColumn(width=136), "Narrative": st.column_config.TextColumn(width=330),
+                       "Reviewed as": st.column_config.TextColumn(width=180),
+                       "AI: same symptom": st.column_config.TextColumn(width=220)},
     )
     st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
@@ -629,7 +806,7 @@ def related_panel(rid, report, build, key_ok, who):
         section("Actions: proposed links")
     for r in pending:
         oid, words = r["report_id"], proposals[r["report_id"]]
-        with st.container(border=True):
+        with panel("link", oid):
             st.markdown(f"**{oid}** ({r['hull_id']}, {fmt_time(r['reported_at'])}) · AI quotes: “{words}”")
             if not quote_found(words, r["narrative"]):
                 st.caption("The quote does not appear word for word in the report.")
@@ -782,7 +959,7 @@ def page_sortie_board():
         section("Actions: uncovered sorties")
     for s in uncovered:
         sid = s["sortie_id"]
-        with st.container(border=True):
+        with panel("sortie", sid):
             st.markdown(f"**{sid}** {badge('Uncovered')} · {s['operating_area']} · {s['required_class']} · "
                         f"priority {s['priority']} · sea state {s['sea_state']} · held hull {s['assigned_hull_id']}")
             link_row([("Sortie", sid), ("Vessel", s["assigned_hull_id"])], f"board_{sid}", prefix="Open:")
@@ -802,8 +979,22 @@ def page_sortie_board():
 # ---------------------------------------------------------------- page 4: Object view
 
 STATUS_FIELDS = {"status", "coverage_status", "review_status", "outcome"}
-TYPE_COLORS = {"Vessel": "#5A8DBE", "Software Build": "#9A84C6", "Fault Report": "#C9A04E",
-               "Sortie": "#58A57A", "Hold Decision": "#C96B6B"}
+# Search Around graph: the shape says the object type, the colour its status (the status palette).
+TYPE_SHAPES = {"Vessel": ("dot", "ellipse", "●"), "Software Build": ("diamond", "diamond", "◆"),
+               "Fault Report": ("square", "box", "■"), "Sortie": ("triangle", "triangle", "▲"),
+               "Hold Decision": ("hexagon", "hexagon", "⬢")}
+GRAPH_BG = "#0A0A0C"   # the graph canvas (the page colour)
+GRAPH_ACCENT = "#A895F9"
+
+
+def node_status(n):
+    """The status a graph node is coloured by (a build that was never implicated counts as gray)."""
+    obj = queries.get_object(n["type"], n["object_id"]) or {}
+    return next((obj[k] for k in STATUS_FIELDS if obj.get(k)), "Not implicated")
+
+
+def node_color(n):
+    return PILL_HEX[STATUS_COLORS.get(node_status(n), "gray")]
 
 
 PROPERTY_LABELS = {
@@ -858,11 +1049,12 @@ def node_label(n):
 
 def neighborhood_dot(nb, current):
     lines = ['digraph g {', 'bgcolor="transparent"; rankdir=LR;',
-             'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fontcolor="#E6E8EB"];',
-             'edge [fontname="Helvetica", fontsize=8, color="#6B7178", fontcolor="#9AA0A6"];']
+             'node [style="filled", fontname="Courier", fontsize=10, fontcolor="#0A0A0C", penwidth=1];',
+             'edge [fontname="Helvetica", fontsize=8, color="#3A3A44", fontcolor="#8A8A96", penwidth=1];']
     for n in nb["nodes"]:
-        pen = ', penwidth=2.5, color="#E6E8EB"' if n["id"] == current else ""
-        lines.append(f'"{n["id"]}" [label="{node_label(n)}", fillcolor="{TYPE_COLORS[n["type"]]}"{pen}];')
+        pen = f', penwidth=3, color="{GRAPH_ACCENT}"' if n["id"] == current else ""
+        lines.append(f'"{n["id"]}" [label="{node_label(n)}", shape={TYPE_SHAPES[n["type"]][1]}, '
+                     f'fillcolor="{node_color(n)}"{pen}];')
     for e in nb["edges"]:
         lines.append(f'"{e["source"]}" -> "{e["target"]}" [label="{e["label"]}"];')
     return "\n".join(lines + ["}"])
@@ -886,26 +1078,28 @@ def neighborhood_graph(object_type, object_id):
     if ag is None:
         st.graphviz_chart(neighborhood_dot(nb, current))
     else:
-        size = {0: 30, 1: 19, 2: 13}
+        size = {0: 26, 1: 17, 2: 12}
         pos = graph_layout.radial_layout(nb)  # fixed positions; physics stays off, so nothing moves
         # No node `title`: the component opens a node's title as a URL on double-click.
         nodes = []
         for n in nb["nodes"]:
-            fill = TYPE_COLORS[n["type"]]
-            ring = "#E6E8EB" if n["id"] == current else TYPE_COLORS[n["type"]]
+            fill = node_color(n)
+            ring = GRAPH_ACCENT if n["id"] == current else fill
             nodes.append(ag.Node(
-                id=n["id"], label=node_label(n), size=size[n["hop"]], shape="dot",
+                id=n["id"], label=node_label(n), size=size[n["hop"]], shape=TYPE_SHAPES[n["type"]][0],
                 x=pos[n["id"]][0], y=pos[n["id"]][1],
                 color={"background": fill, "border": ring,
-                       "highlight": {"background": fill, "border": "#E6E8EB"},
-                       "hover": {"background": fill, "border": "#E6E8EB"}},
-                borderWidth=3 if n["id"] == current else 1,
-                font={"color": "#D5D8DC", "size": 19 if n["hop"] < 2 else 16, "strokeWidth": 0},
+                       "highlight": {"background": fill, "border": GRAPH_ACCENT},
+                       "hover": {"background": fill, "border": GRAPH_ACCENT}},
+                borderWidth=4 if n["id"] == current else 1,
+                font={"color": "#D9D9E0", "size": 19 if n["hop"] < 2 else 16, "strokeWidth": 0,
+                      "face": "JetBrains Mono, ui-monospace, monospace"},
             ))
         edges = [ag.Edge(source=e["source"], target=e["target"], label=e["label"],
-                           color="#6B7178", smooth=False,
-                           font={"color": "#9AA0A6", "size": graph_layout.LABEL_FONT_PX, "strokeWidth": 0,
-                                 "background": "#1A1C1F"})
+                           color={"color": "#3A3A44", "highlight": GRAPH_ACCENT, "hover": "#5A5A66"}, width=1,
+                           smooth=False, arrows={"to": {"enabled": True, "scaleFactor": .5}},
+                           font={"color": "#8A8A96", "size": graph_layout.LABEL_FONT_PX, "strokeWidth": 0,
+                                 "background": GRAPH_BG, "face": "Inter, sans-serif"})
                  for e in nb["edges"]]
         config = ag.Config(height=640, directed=True, physics=False, hierarchical=False,
                              interaction={"dragView": True, "zoomView": True, "dragNodes": True})
@@ -919,8 +1113,11 @@ def neighborhood_graph(object_type, object_id):
             if target:
                 request_open(*target)
                 st.rerun()
-    st.caption(" · ".join(f"<span style='color:{c}'>●</span> {t}" for t, c in TYPE_COLORS.items()),
-               unsafe_allow_html=True)
+    st.caption("Shape: " + " · ".join(f"{glyph} {t}" for t, (_, _, glyph) in TYPE_SHAPES.items()))
+    st.caption("Colour: status. " + " · ".join(
+        f"<span style='color:{PILL_HEX[c]}'>●</span> {names}" for c, names in
+        (("green", "Ready, Confirmed, Covered"), ("orange", "Proposed, Monitor"),
+         ("red", "Held, Implicated, Uncovered"), ("gray", "Unreviewed, not implicated"))), unsafe_allow_html=True)
     st.caption("A Search Around-style neighborhood: every object one link away from the selected one (for a "
                "build, also its hulls' sorties). Click a node, or use the link buttons, to open it.")
 
@@ -974,7 +1171,8 @@ def page_object_view():
         explorer_actions(object_type, object_id)
     with right:
         section("Search Around")
-        neighborhood_graph(object_type, object_id)
+        with panel("graph"):
+            neighborhood_graph(object_type, object_id)
 
 
 def explorer_actions(object_type, object_id):
@@ -997,7 +1195,7 @@ def explorer_actions(object_type, object_id):
     for a in available:
         if a["action"] == "confirm_assessment":
             rid = a["report_id"]
-            with st.container(border=True):
+            with panel("ex-confirm", rid):
                 st.markdown(f"**Confirm assessment** of {rid}")
                 fields = assessment_fields(queries.get_report(rid), prefix="ex_")
                 if st.button("Confirm assessment", key=f"ex_confirm:{rid}", type="primary"):
@@ -1005,7 +1203,7 @@ def explorer_actions(object_type, object_id):
                     st.rerun()
         elif a["action"] == "confirm_related_link":
             anchor, oid = a["report_id"], a["related_id"]
-            with st.container(border=True):
+            with panel("ex-link", anchor, oid):
                 st.markdown(f"**Same-symptom link** to {anchor} (proposed by AI) · AI quotes: “{a['matching_words']}”")
                 reason = st.text_input("Reason (required to reject)", key=vkey(f"ex_link_reason:{anchor}:{oid}"))
                 row = st.container(horizontal=True, horizontal_alignment="left", gap="small")
@@ -1016,18 +1214,18 @@ def explorer_actions(object_type, object_id):
                     run_action(actions.reject_related_link, anchor, oid, reason, who, success=f"Link {anchor} to {oid} rejected.")
                     st.rerun()
         elif a["action"] == "lift_hold":
-            with st.container(border=True):
+            with panel("ex-lift", a["hull_id"]):
                 st.markdown(f"**Lift hold** on {a['hull_id']}: back to Ready; its sorties tomorrow are covered again")
                 lift_hold_form(a["hull_id"], who, "ex")
         elif a["action"] == "clear_build":
-            with st.container(border=True):
+            with panel("ex-clear", a["version"]):
                 st.markdown(f"**Clear build** {a['version']}")
                 clear_build_form(a["version"], who, "ex")
         elif a["action"] in ("apply_hold", "reject_hold"):
             holds.setdefault((a["hull_id"], a["report_id"]), []).append(a["action"])
         elif a["action"] == "reassign_sortie":
             sid = a["sortie_id"]
-            with st.container(border=True):
+            with panel("ex-reassign", sid):
                 st.markdown(f"**Reassign {sid}** to an eligible hull")
                 pick = st.selectbox("Eligible hulls", a["options"], key=vkey(f"ex_pick:{sid}"))
                 if st.button("Reassign", key=f"ex_reassign:{sid}", type="primary"):
@@ -1038,7 +1236,7 @@ def explorer_actions(object_type, object_id):
     for (hid, rid), kinds in holds.items():
         exposure = queries.get_exposure(rid)
         rec = exposure["recommendations"].get(hid) if exposure else None
-        with st.container(border=True):
+        with panel("ex-hold", hid, rid):
             st.markdown(f"**Hold decision** for {hid} (re {rid})" +
                         (f" · AI recommendation: {pill_html(rec['recommendation'])} {html.escape(rec['reason'])}"
                          if rec else ""),
@@ -1049,23 +1247,31 @@ def explorer_actions(object_type, object_id):
 # ---------------------------------------------------------------- page 5: Data & model
 
 def page_data_model():
-    st.subheader("Cleaning stats")
     stats = [{"Stat": r["stat"], "Value": r["value"], "Detail": r["detail"] or ""} for r in queries.cleaning_stats()]
-    st.dataframe(stats, hide_index=True, **table_kwargs(stats))
-    st.subheader("Object tables")
-    st.dataframe([{"Table": t, "Rows": n} for t, n in queries.table_counts().items()], hide_index=True,
-                 row_height=ROW_H)
-    st.subheader("Object types and links")
-    st.graphviz_chart(ONTOLOGY_DOT)
-    st.caption("Seven link types. Each can be walked from both sides in the Object view (a vessel lists its "
-               "reports and hold decisions; a build lists the reports implicating it). \"Same symptom\" lives in "
-               "its own link table and exists only once a person confirms it.")
-    st.subheader("AI log (last 20)")
+    with settings_section("Cleaning stats", "What the pipeline did to the raw reports before storing them.", "cleaning"):
+        st.dataframe(stats, hide_index=True, **table_kwargs(stats, column_config={
+            "Stat": st.column_config.TextColumn(width=190), "Value": st.column_config.NumberColumn(width=80),
+            "Detail": st.column_config.TextColumn(width=420)}))
+    counts = [{"Table": t, "Rows": n} for t, n in queries.table_counts().items()]
+    with settings_section("Object tables", "Rows in each object table and in the link table.", "tables"):
+        st.dataframe(counts, hide_index=True, **table_kwargs(counts))
+    with settings_section("Object types and links", "Five object types and seven link types.", "ontology"):
+        st.graphviz_chart(ONTOLOGY_DOT)
+        st.caption("Each link can be walked from both sides in the Object view (a vessel lists its reports and hold "
+                   "decisions; a build lists the reports implicating it). \"Same symptom\" lives in its own link "
+                   "table and exists only once a person confirms it.")
     log = queries.recent_ai_log(20)
-    if log:
-        id_table(log, "ai_log")
-    else:
-        st.caption("No model calls yet.")
+    with st.container(key="set-ailog"):  # full width: the log has eight columns
+        st.markdown("<div class='set-head'><div class='set-title'>AI log</div><div class='set-desc'>The last 20 model "
+                    "calls: function, model, attempt and outcome.</div></div>", unsafe_allow_html=True)
+        if log:
+            id_table(log, "ai_log", column_config={
+                "log_id": st.column_config.NumberColumn(width=70), "created_at": st.column_config.TextColumn(width=170),
+                "function": st.column_config.TextColumn(width=130), "report_id": st.column_config.TextColumn(width=90),
+                "model": st.column_config.TextColumn(width=200), "attempt": st.column_config.NumberColumn(width=80),
+                "outcome": st.column_config.TextColumn(width=110), "detail": st.column_config.TextColumn(width=280)})
+        else:
+            st.caption("No model calls yet.")
 
 
 # ---------------------------------------------------------------- page 6: Evals
@@ -1092,21 +1298,17 @@ def page_evals():
     left, right = st.columns([3, 2])
     with left:
         section("Per field")
-        st.dataframe(
-            [{"Field": f["field"], "Evaluator": f["evaluator"],
-              "Runs passed": f"{f['runs_passed']}/{f['runs_total']}",
-              "Reports passed (all runs)": f"{f['reports_passed']}/{f['reports_total']}"}
-             for f in evals.field_rates(results)],
-            hide_index=True, row_height=ROW_H,
-        )
+        per_field = [{"Field": f["field"], "Evaluator": f["evaluator"],
+                      "Runs passed": f"{f['runs_passed']}/{f['runs_total']}",
+                      "Reports passed (all runs)": f"{f['reports_passed']}/{f['reports_total']}"}
+                     for f in evals.field_rates(results)]
+        st.dataframe(per_field, hide_index=True, **table_kwargs(per_field))
     with right:
         section("Software cause, over runs")
         m = evals.software_cause_confusion(results)
-        st.dataframe(
-            [{"Expected": "software", "Model: software": m["tp"], "Model: not software": m["fn"]},
-             {"Expected": "not software", "Model: software": m["fp"], "Model: not software": m["tn"]}],
-            hide_index=True, row_height=ROW_H,
-        )
+        confusion = [{"Expected": "software", "Model: software": m["tp"], "Model: not software": m["fn"]},
+                     {"Expected": "not software", "Model: software": m["fp"], "Model: not software": m["tn"]}]
+        st.dataframe(confusion, hide_index=True, **table_kwargs(confusion))
         found = f"{m['tp']}/{m['tp'] + m['fn']}" if m["tp"] + m["fn"] else "n/a"
         right_calls = f"{m['tp']}/{m['tp'] + m['fp']}" if m["tp"] + m["fp"] else "n/a"
         st.caption(f"Software-cause runs found: {found}. Software calls that were right: {right_calls}."
@@ -1236,14 +1438,19 @@ def go_to(page):
 
 
 def icon_rail():
-    """Narrow sidebar: one icon button per page (name as tooltip, active page in the accent colour),
-    with the model and Reset demo pinned at the bottom. Returns the current page."""
+    """Sidebar nav: the app name, then the pages in groups (WORK, DATA) as icon + name items, the active one
+    filled in muted purple; Reset demo and the model pinned at the bottom. On laptop and tablet widths it
+    collapses to an icon rail with the names as tooltips. Returns the current page."""
     page = st.session_state.setdefault("page", PAGES[0])
     with st.sidebar:
         with st.container(key="rail"):
-            for name in PAGES:
-                st.button("", key=f"nav:{name}", icon=PAGE_ICONS[name], help=name, on_click=go_to, args=(name,),
-                          type="primary" if name == page else "tertiary")
+            st.markdown("<div class='nav-brand'>USV Readiness Desk<small>Notional data</small></div>",
+                        unsafe_allow_html=True)
+            for group, names in NAV_GROUPS:
+                st.markdown(f"<div class='nav-group'>{group}</div>", unsafe_allow_html=True)
+                for name in names:
+                    st.button("", key=f"nav:{name}", icon=PAGE_ICONS[name], help=name, on_click=go_to, args=(name,),
+                              type="primary" if name == page else "tertiary")
         with st.container(key="rail_bottom"):
             if st.button("", key="reset", icon=":material/restart_alt:", type="tertiary",
                          help="Reset demo: rebuild the data from the CSVs. Eval results are kept."):
@@ -1259,9 +1466,9 @@ def icon_rail():
                 flash("success", "Demo reset to the start state.")
                 st.rerun()
             live_ai_control()
-            short = MODEL.replace("claude-", "claude-<br>", 1)
-            st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'>{short}</div>",
-                        unsafe_allow_html=True)
+            short = MODEL.replace("claude-", "", 1)
+            st.markdown(f"<div class='rail-model' title='Model: {html.escape(MODEL)}'><span class='full'>{MODEL}</span>"
+                        f"<span class='short'>{short}</span></div>", unsafe_allow_html=True)
     return page
 
 
@@ -1380,7 +1587,7 @@ def main():
     st.set_page_config(page_title="USV Readiness Desk", layout="wide")
     ensure_db()
 
-    st.markdown(STYLE, unsafe_allow_html=True)
+    st.markdown(STYLE + nav_label_css(), unsafe_allow_html=True)
     apply_pending_open()
     demo = demo_mode()
     key_ok = demo or bool(api_key())  # in the demo the AI buttons replay recordings
