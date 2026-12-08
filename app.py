@@ -38,6 +38,10 @@ SEVERITY_LABELS = {  # Function 1's scale (aip_prompts.md), shortened for picker
     3: "3 cannot sail until fixed (incl. nav or propulsion lost for minutes or needing intervention)",
     4: "4 immediate safety risk",
 }
+# In the picker, 3 is shortened so it fits a laptop-width column (a picker shows its value on one line);
+# the rest of its definition sits under the picker.
+SEVERITY_PICK = {**SEVERITY_LABELS, 3: "3 cannot sail until fixed"}
+SEVERITY_3_NOTE = "3 includes navigation or propulsion lost for minutes, or needing intervention."
 
 ONTOLOGY_DOT = """
 digraph ontology {
@@ -205,10 +209,12 @@ section[data-testid="stSidebar"] {width: var(--sidebar) !important; min-width: v
 
 /* Laptops and tablets: the sidebar collapses to an icon rail (names stay as tooltips). */
 @media (min-width: 768px) and (max-width: 1439px) {
+  .block-container {padding-left: 1.75rem !important; padding-right: 1.75rem !important;}
   section[data-testid="stSidebar"] {width: var(--rail) !important; min-width: var(--rail) !important; max-width: var(--rail) !important;}
   [data-testid="stSidebarUserContent"] {padding: 1rem .55rem 0 .55rem !important;}
   .nav-brand {display: none;}
   .nav-group {font-size: 0; padding: 0; margin: .55rem .25rem .45rem; border-top: 1px solid var(--border);}
+  .st-key-rail > div:nth-child(2) .nav-group {border-top: none; margin: 0;}  /* no rule above the first group */
   .st-key-rail button, .st-key-rail_bottom button {justify-content: center !important; padding: 0 !important;}
   .st-key-rail button::after, .st-key-rail_bottom button::after {display: none;}
   .st-key-rail_bottom {width: var(--rail); padding: 0 .55rem;}
@@ -225,9 +231,11 @@ section[data-testid="stSidebar"] {width: var(--sidebar) !important; min-width: v
 }
 /* Phones: less padding; prefixes no longer reserve a column. */
 @media (max-width: 640px) {
-  .block-container {padding: 1rem .9rem 2rem .9rem !important;}
+  .block-container {padding: 3.25rem .75rem 2rem .75rem !important;}  /* clears Streamlit's top bar (the » button) */
   .link-rel {min-width: 0;}
   [class*="st-key-panel-"] {padding: 14px 14px !important;}
+  /* a picker shows its value on one line: the report picker's "id · time · hull · status" fits at 13 px */
+  [data-testid="stSelectbox"] input {font-size: .8rem !important;}
 }
 </style>
 """
@@ -257,9 +265,9 @@ def pill_html(value):
     return f"<span class='pill pill-{color}'>{html.escape(str(value))}</span>"
 
 
-def pill_column(label, options):
+def pill_column(label, options, **kwargs):
     """Table column that shows a status as a coloured pill (cell value: [status])."""
-    return st.column_config.MultiselectColumn(label, options=options, color=[STATUS_COLORS[o] for o in options])
+    return st.column_config.MultiselectColumn(label, options=options, color=[STATUS_COLORS[o] for o in options], **kwargs)
 
 
 def properties(pairs):
@@ -499,10 +507,11 @@ def assessment_fields(report, prefix=""):
         placeholder="Choose a subsystem", key=vkey(f"{prefix}subsystem:{k}"),
     )
     severity = st.selectbox(
-        "Severity", [1, 2, 3, 4], format_func=SEVERITY_LABELS.get,
+        "Severity", [1, 2, 3, 4], format_func=SEVERITY_PICK.get,
         index=report["severity"] - 1 if proposed else None,
         placeholder="Choose a severity", key=vkey(f"{prefix}severity:{k}"),
     )
+    st.caption(SEVERITY_3_NOTE)
     software_cause = st.checkbox(
         "Software cause", value=bool(report["software_cause"]) if proposed else False, key=vkey(f"{prefix}software:{k}")
     )
@@ -531,7 +540,7 @@ def page_review_queue(key_ok):
     )
     report = by_id[rid]
     vessel = queries.get_vessel(report["hull_id"])
-    left, right = st.columns(2)
+    left, right = st.columns([1.2, 1])  # the left side holds the narrative table
 
     with left:
         st.subheader(f"{rid} · {report['review_status']}")
@@ -551,7 +560,8 @@ def page_review_queue(key_ok):
         st.markdown(f"{report['hull_id']}'s reports in the 14 days before this one: **{len(prior)}**")
         if prior:
             id_table([{"Report": p["report_id"], "Time": fmt_time(p["reported_at"]), "Narrative": p["narrative"]}
-                      for p in prior], "prior")
+                      for p in prior], "prior", column_config={  # with the narrative's 400 px: fits a laptop's left column
+                          "Report": st.column_config.TextColumn(width=70), "Time": st.column_config.TextColumn(width=136)})
 
     with right:
         proposed = report["review_status"] == "Proposed"
@@ -668,15 +678,20 @@ def page_exposure(key_ok):
             for h in exposed
         ],
         "exposed",
-        column_config={"Status": pill_column("Status", ["Ready", "Held"]),
-                       "AI recommendation": pill_column("AI recommendation", ["Hold", "Monitor"]),
-                       # Short headers (full meaning on hover) so all twelve columns fit a 1280 px screen.
+        # Short headers (full meaning on hover) and fixed widths so all twelve columns fit a 1280 px screen.
+        column_config={"Hull": st.column_config.TextColumn(width=70), "Class": st.column_config.TextColumn(width=74),
+                       "Detachment": st.column_config.TextColumn(width=106),
+                       "Status": pill_column("Status", ["Ready", "Held"], width=84),
                        "Comms dropouts (7d)": st.column_config.NumberColumn(
-                           "Dropouts 7d", help="Comms dropouts in the last 7 days"),
+                           "Dropouts 7d", help="Comms dropouts in the last 7 days", width=104),
                        "Own reports (14d)": st.column_config.NumberColumn(
-                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one"),
+                           "Reports 14d", help="The hull's own reports in the 14 days before the confirmed one", width=104),
                        "Same symptom (confirmed)": st.column_config.TextColumn(
-                           "Same symptom", help="The hull's reports a person confirmed as the same symptom")},
+                           "Same symptom", help="The hull's reports a person confirmed as the same symptom", width=118),
+                       "AI recommendation": pill_column("AI rec.", ["Hold", "Monitor"], width=86,
+                                                        help="AI recommendation: Hold or Monitor"),
+                       "Tomorrow": st.column_config.TextColumn(width=138), "Area": st.column_config.TextColumn(width=110),
+                       "Sea state": st.column_config.TextColumn(width=86), "Priority": st.column_config.TextColumn(width=76)},
     )
     st.caption("This list is computed from the data. The model does not choose which hulls appear.")
     st.caption(f"Own reports (14d): each hull's reports in the 14 days before {rid}. Only the ones a person "
@@ -761,8 +776,10 @@ def related_panel(rid, report, build, key_ok, who):
         ],
         "build_reports",
         column_config={"Link": pill_column("Link", ["Confirmed", "Rejected"]),
-                       "Reviewed as": st.column_config.TextColumn(width=200),
-                       "AI: same symptom": st.column_config.TextColumn(width=250)},
+                       "Report": st.column_config.TextColumn(width=78), "Hull": st.column_config.TextColumn(width=72),
+                       "Time": st.column_config.TextColumn(width=140),
+                       "Reviewed as": st.column_config.TextColumn(width=190),
+                       "AI: same symptom": st.column_config.TextColumn(width=230)},
     )
     st.caption(f"This list is computed: every report from hulls on build {build['version']} (the reporting hull "
                f"included) in the 14 days before {rid}, whatever its review status. \"Reviewed as\" is how each "
@@ -1241,9 +1258,15 @@ def page_data_model():
                    "decisions; a build lists the reports implicating it). \"Same symptom\" lives in its own link "
                    "table and exists only once a person confirms it.")
     log = queries.recent_ai_log(20)
-    with settings_section("AI log", "The last 20 model calls: function, model, attempt and outcome.", "ailog"):
+    with st.container(key="set-ailog"):  # full width: the log has eight columns
+        st.markdown("<div class='set-head'><div class='set-title'>AI log</div><div class='set-desc'>The last 20 model "
+                    "calls: function, model, attempt and outcome.</div></div>", unsafe_allow_html=True)
         if log:
-            id_table(log, "ai_log")
+            id_table(log, "ai_log", column_config={
+                "log_id": st.column_config.NumberColumn(width=70), "created_at": st.column_config.TextColumn(width=170),
+                "function": st.column_config.TextColumn(width=130), "report_id": st.column_config.TextColumn(width=90),
+                "model": st.column_config.TextColumn(width=200), "attempt": st.column_config.NumberColumn(width=80),
+                "outcome": st.column_config.TextColumn(width=110), "detail": st.column_config.TextColumn(width=280)})
         else:
             st.caption("No model calls yet.")
 
