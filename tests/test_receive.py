@@ -57,7 +57,7 @@ def test_a_failed_call_leaves_the_received_report_unreviewed(fresh):
 def test_the_demo_replays_function_1_on_arrival(fresh):
     out = ai.receive_new_report(client=replay.ReplayClient(), conn=fresh)
     assert out["error"] is None and out["proposal"]["software_cause"] is True
-    assert queries.ai_model("assess_fault", "R-0060", conn=fresh) == "claude-sonnet-5-5 (recorded)"
+    assert queries.ai_model("assess_fault", "R-0060", conn=fresh) == "claude-opus-5-5 (recorded)"
 
 
 def test_the_receive_button_in_the_app(fresh_db_path, monkeypatch):

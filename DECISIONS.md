@@ -392,3 +392,13 @@ The audit gained three checks for this round: values that overflow their input (
 ### 1. Default model
 - `config.MODEL = "claude-opus-5-5"`. Everything that names the app's model reads it: the request, the ai_log and run rows, the sidebar label (the icon rail now shows "opus" / "5.5"), the Evals page. README says Opus and that `python evals.py --model claude-sonnet-5-5` evaluates another model; DESIGN.md and RECORDING.md name no model, so they needed no change. Earlier DECISIONS and PLAN entries keep the model they were written about.
 - Replay recordings are keyed by the exact request, model included, so the Sonnet recordings stop replaying once the model changes. To keep the public demo from running on a build with no matching recordings, the live checks (2) and the new recordings (3) were made before this commit was pushed, and the two commits were pushed back to back. This commit on its own fails the 6 tests that replay recordings; the next one passes all 241.
+
+### 2. Live checks on R-0060 before regenerating
+- Function 1 on R-0060 three times with claude-opus-5-5 (Receive new report on a fresh scratch db each time): Autonomy / 3 / software cause in 3 of 3.
+- Function 2 three times with R-0060 confirmed (Autonomy / 3 / software) and R-0042, R-0050, R-0055 confirmed as the same symptom: Hold for USV-03, USV-07, USV-09 and Monitor for USV-05, USV-12 in 3 of 3; no hull dropped or missing.
+- 6 API calls, no resends. Both checks passed, so the recordings were regenerated.
+- Separately, 2 calls (one per model) asked Function 1 for R-0032 to see each model's reasoning, since eval runs store fields, not rationales. Both said Autonomy / 3 / software, citing "nav acting weird in chop" settling after "rebooted pkg". Opus added that the link drops, the 4 comms dropouts and R-0030's GNSS jump "could point to a physical comms or positioning cause and should be checked before confirming a software fault"; Sonnet called the autonomy symptom the primary fault.
+
+### 3. Demo recordings with claude-opus-5-5
+- `tools/record_demo.py` (7 calls, no resends) recorded the same 7 requests as before: Function 1 on R-0060 at arrival and on R-0058, R-0057, R-0056; Function 2 before and after the links; Function 3. Opus proposed R-0060 as Autonomy / 3 / software, Function 3 proposed R-0042, R-0050, R-0055 (not the decoy R-0061), and Function 2 after the links gave Hold for USV-03/07/09 and Monitor for USV-05/12, so the README demo script reads the same. Replayed rows say "claude-opus-5-5 (recorded)".
+- Demo-mode walk from Reset: 3 links, 5 decisions (USV-03/07/09/11 Accepted, USV-05 Rejected), Ready 8 / Held 4, S-005 reassigned to USV-02, S-006 Uncovered. Unchanged.

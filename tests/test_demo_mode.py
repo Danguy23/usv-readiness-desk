@@ -26,7 +26,7 @@ def test_recordings_cover_the_scripted_path_for_all_three_functions(conn, client
     for rid in queue:
         out = ai.assess_fault(rid, client=client, conn=conn)
         assert out["review_status"] == "Proposed"
-        assert queries.ai_model("assess_fault", rid, conn=conn) == "claude-sonnet-5-5 (recorded)"
+        assert queries.ai_model("assess_fault", rid, conn=conn) == "claude-opus-5-5 (recorded)"
     proposal = json.loads(queries.get_report("R-0060", conn=conn)["proposal_json"])
     assert proposal["subsystem"] == "Autonomy" and proposal["software_cause"] is True
     actions.confirm_assessment("R-0060", proposal, conn=conn)
@@ -42,7 +42,7 @@ def test_recordings_cover_the_scripted_path_for_all_three_functions(conn, client
     after = ai.explain_exposure("R-0060", client=client, conn=conn)
     recs = {h["hull_id"]: h["recommendation"] for h in after["hulls"]}
     assert recs == {"USV-03": "Hold", "USV-05": "Monitor", "USV-07": "Hold", "USV-09": "Hold", "USV-12": "Monitor"}
-    assert queries.get_exposure("R-0060", conn=conn)["model"] == "claude-sonnet-5-5 (recorded)"
+    assert queries.get_exposure("R-0060", conn=conn)["model"] == "claude-opus-5-5 (recorded)"
 
 
 def test_a_request_without_a_recording_says_live_ai_is_off(conn, client):
