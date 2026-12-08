@@ -111,14 +111,18 @@ section[data-testid="stSidebar"] {width: 72px !important; min-width: 72px !impor
 .st-key-rail_bottom {position: fixed; bottom: 14px; left: 0; width: 72px;}
 .rail-model {font-size: .62rem; line-height: 1.25; color: #8B9096; text-align: center; word-break: break-all;
     padding: 0 4px;}
-.link-prefix {font-size: .78rem; color: #9AA3AD; padding-top: .35rem; white-space: nowrap;}
+.link-prefix {font-size: .88rem; color: #9AA3AD; white-space: nowrap;}
+.link-rel {min-width: 10.5rem;}
 button[data-testid="stBaseButton-tertiary"] {color: #7EA6CC; padding: 0 .3rem; min-height: 1.8rem;
                                              font-size: .93rem;}
 button[data-testid="stBaseButton-tertiary"]:hover {color: #A9C6E2; text-decoration: underline;}
 button[data-testid="stBaseButton-tertiary"] p {font-size: inherit;}
-/* Phones: less padding. */
+/* Markdown blocks carry a negative bottom margin; in a link row it would pull the prefix above the links. */
+[data-testid="stMarkdownContainer"]:has(> .link-prefix) {margin-bottom: 0 !important;}
+/* Phones: less padding; prefixes no longer reserve a column. */
 @media (max-width: 640px) {
   .block-container {padding: 1rem .9rem 2rem .9rem !important;}
+  .link-rel {min-width: 0;}
 }
 </style>
 """
@@ -262,7 +266,7 @@ def apply_pending_open():
 def link_button(object_type, object_id, ctx, label=None):
     """A link-style button that opens the object in the Object view."""
     default = f"#{object_id}" if object_type == "Hold Decision" else str(object_id)
-    st.button(label or default, key=f"open:{ctx}:{object_type}|{object_id}", type="tertiary",
+    st.button(label or default, key=f"open:{ctx}:{object_type}|{object_id}", type="tertiary", width="content",
               on_click=request_open, args=(object_type, object_id),
               help=f"Open {object_type} {object_id} in the Object view")
 
@@ -272,14 +276,13 @@ def link_row(items, ctx, prefix=None):
     items = list(items)
     if not items:
         return
-    cols = st.columns([1.2] + [1] * len(items) + [max(1, 8 - len(items))]) if prefix else \
-        st.columns([1] * len(items) + [max(1, 8 - len(items))])
-    offset = 0
-    if prefix:
-        cols[0].markdown(f"<div class='link-prefix'>{html.escape(prefix)}</div>", unsafe_allow_html=True)
-        offset = 1
-    for col, item in zip(cols[offset:], items):
-        with col:
+    # One wrapping row, links side by side; the prefix has a fixed width so stacked rows line up.
+    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        if prefix:
+            # Relation names ("has fault report") get a fixed width so stacked rows line up; "Open:" does not.
+            cls = "link-prefix" if prefix.endswith(":") else "link-prefix link-rel"
+            st.markdown(f"<div class='{cls}'>{html.escape(prefix)}</div>", unsafe_allow_html=True, width="content")
+        for item in items:
             link_button(item[0], item[1], ctx, item[2] if len(item) > 2 else None)
 
 
