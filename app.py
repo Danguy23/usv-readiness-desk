@@ -76,7 +76,10 @@ h2 {color: #AEB5BD; padding-top: .2rem;}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {font-size: .78rem;}
 div[data-testid="stVerticalBlock"] {gap: .55rem;}
 .section-h {font-size: .76rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #9AA3AD;
-            border-bottom: 1px solid #34383E; padding: 0 0 4px; margin: 10px 0 4px;}
+            border-bottom: 1px solid #34383E; padding: 0 0 4px; margin: 10px 0 6px;}
+/* Markdown blocks carry a -1rem bottom margin, which pulled whatever follows a section label up over its
+   rule (the Actions buttons sat on the line). Section labels keep their own margin instead. */
+[data-testid="stMarkdownContainer"]:has(> .section-h) {margin-bottom: 0 !important;}
 table.props {width: 100%; border-collapse: collapse; font-size: .93rem; margin: 0 0 .4rem 0; border: none;}
 table.props th, table.props td {border: none; border-bottom: 1px solid #2C3035; padding: 4px 10px; vertical-align: top;}
 table.props th {text-align: left; font-weight: 500; color: #9AA3AD; width: 30%; white-space: nowrap;
@@ -119,6 +122,12 @@ button[data-testid="stBaseButton-tertiary"]:hover {color: #A9C6E2; text-decorati
 button[data-testid="stBaseButton-tertiary"] p {font-size: inherit;}
 /* Markdown blocks carry a negative bottom margin; in a link row it would pull the prefix above the links. */
 [data-testid="stMarkdownContainer"]:has(> .link-prefix) {margin-bottom: 0 !important;}
+/* Touch screens show a table's toolbar all the time, above its top edge: leave room so it does not
+   cover the line before the table. */
+@media (hover: none) {
+  .stElementContainer:has(> [data-testid="stDataFrame"]), .stElementContainer:has(> div > [data-testid="stDataFrame"])
+    {margin-top: 2.4rem;}
+}
 /* Phones: less padding; prefixes no longer reserve a column. */
 @media (max-width: 640px) {
   .block-container {padding: 1rem .9rem 2rem .9rem !important;}
@@ -155,6 +164,14 @@ def properties(pairs):
             shown = html.escape(str(value))
         rows.append(f"<tr><th>{html.escape(key)}</th><td>{shown}</td></tr>")
     st.markdown(f"<table class='props'>{''.join(rows)}</table>", unsafe_allow_html=True)
+
+
+def heading_row(title):
+    """A subheader with an action on the same line: the action sits at the right edge, centred on the heading.
+    Returns the container to put the button in."""
+    head, right = st.columns([3, 1], vertical_alignment="center")
+    head.subheader(title)
+    return right.container(horizontal=True, horizontal_alignment="right")
 
 
 def section(title):
@@ -480,10 +497,9 @@ def page_exposure(key_ok):
     st.divider()
     exposed = queries.compute_exposed_hulls(rid)
     exposure = queries.get_exposure(rid)
-    head, button = st.columns([3, 1])
-    head.subheader(f"Exposed hulls ({len(exposed)})")
+    button = heading_row(f"Exposed hulls ({len(exposed)})")
     if exposure and exposure["model"].endswith("(recorded)"):
-        head.caption(RECORDED)
+        st.caption(RECORDED)
     if button.button("Explain exposure with AI", key="explain", disabled=not key_ok or not exposed):
         with st.spinner("Asking the model..."):
             run_action(ai.explain_exposure, rid, client=ai_client(), success="Recommendations saved.")
@@ -580,8 +596,7 @@ def related_panel(rid, report, build, key_ok, who):
     proposals = related["proposals"] if related else {}
     links = {l["related_id"]: l for l in queries.same_symptom_links(rid)}
 
-    head, button = st.columns([3, 1])
-    head.subheader(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
+    button = heading_row(f"Reports from build {build['version']} hulls, 14 days before {rid} ({len(candidates)})")
     if button.button("Find related reports with AI", key="find_related", disabled=not key_ok or not candidates):
         with st.spinner("Asking the model..."):
             run_action(ai.find_related, rid, client=ai_client(),
