@@ -64,7 +64,7 @@ Demo mode stays on for everyone. A lock icon appears at the bottom of the rail; 
 | Name | Effect |
 |---|---|
 | `DEMO_MODE` | `true` turns demo mode on; anything else, or unset, leaves it off (no banner, no tags, no replay; without a key the AI buttons are disabled) |
-| `HIDE_DEMO_BANNER` | `true` hides the public-demo banner at the top of each page; the "Recorded AI response" tags stay. Default `false`; meant for screen recordings (see RECORDING.md), not for the public deployment |
+| `HIDE_DEMO_BANNER` | `true` hides the public-demo banner at the top of each page; the "Recorded AI response" tags stay. Default `false`; for local runs (see below), not for the public deployment |
 | `SESSION_DB` | `true` / `false` overrides per-session data (default: on whenever demo mode is on) |
 | `USV_SESSION_DIR` | Folder for the per-session db copies (default: the system temp folder) |
 
@@ -73,6 +73,8 @@ Demo mode stays on for everyone. A lock icon appears at the bottom of the rail; 
 - Session copies are small SQLite files in the temp folder; copies older than 12 hours are deleted when a new session starts, and all of them go when the app restarts.
 - The demo replays a recording only for a byte-identical request. After changing a prompt in `aip_prompts.md`, re-record with `python tools/record_demo.py` (about 7 live calls, key in `.env`) and commit `demo_recordings.json`; `tests/test_demo_mode.py` fails until you do.
 - After running `python evals.py` locally, run `python evals.py --export-history` and commit `eval_history.json` to update the hosted Evals page.
+- To run the recorded-response demo locally without the banner: `DEMO_MODE=true HIDE_DEMO_BANNER=true streamlit run app.py`.
+  The "Recorded AI response" tags, replay and per-session data stay as in the public demo.
 - Pushing to `main` redeploys the app.
 
 ## Render
@@ -102,13 +104,7 @@ Live AI on Render is optional and set only in the Dashboard (**Environment**), n
 ### Custom domain: usv.danielhansoljones.com
 
 1. In Render, open the service → **Settings → Custom Domains → Add Custom Domain**, enter `usv.danielhansoljones.com`, and save. Render shows the target to point it at, the service's `<service>.onrender.com` host.
-2. In Porkbun, **Domain Management** → the `danielhansoljones.com` row → **DNS**. Add a record:
-   - **Type:** CNAME
-   - **Host:** `usv`
-   - **Answer:** the `<service>.onrender.com` host from step 1 (no `https://`)
-   - **TTL:** the default (600) is fine
-
-   Remove any other record for `usv` first (a CNAME cannot share its host with another record).
+2. At your DNS provider, add a CNAME record: `usv` -> `<service>.onrender.com` (the host from step 1, no `https://`). Remove any other record for `usv` first (a CNAME cannot share its host with another record).
 3. Back in Render, click **Verify** next to the domain. Once DNS has propagated (usually minutes), Render marks it verified and issues the TLS certificate itself; the app is then at <https://usv.danielhansoljones.com>. The onrender.com URL keeps working too.
 
 ### Notes

@@ -1,4 +1,4 @@
-# Prompt drafts for the Claude calls
+# Prompts for the Claude calls
 
 ## Subsystems (where the problem showed up)
 Propulsion, Power, Comms, Positioning, Autonomy, Sensors, Hull/Mechanical, Payload
