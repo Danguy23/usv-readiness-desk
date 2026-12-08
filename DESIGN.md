@@ -34,6 +34,40 @@ Why the USV Readiness Desk is built the way it is. Each decision lists what was 
 | Where rules live | All business rules in `actions.py` (each action's submission criteria) and `queries.py`; `app.py` only calls them and shows their errors. The Object view offers an action only when the same check passes. | Validation in the UI. It would let the UI and the rules drift, and tests would need the UI to check them. |
 | Links in the Object view (revision 4) | Every link type is shown from both sides: a vessel lists its fault reports and hold decisions, a build the reports implicating it, a report its hold decisions and confirmed same-symptom reports. | One-way links (revision 3). In an ontology a link type has two sides; a Held vessel with no link to the decision that held it hides the reason. |
 
+## Visual design
+
+A quiet dark dashboard: near-black page, slightly lighter panels, hairline borders, one accent. Colour carries status; everything else is gray. The rules live in `.streamlit/config.toml` (theme) and the stylesheet at the top of `app.py` (`STYLE`, CSS variables in `:root`).
+
+**Palette**
+
+| Role | Value | Used for |
+|---|---|---|
+| Page | `#0A0A0C` | background, graph canvas |
+| Panel | `#111114` | bordered panels, property tables, metrics, expanders, alerts, table headers |
+| Input / hover | `#16161A` | inputs, pickers, hovered nav items |
+| Border | `#232329` (strong `#2F2F37`) | 1px panel borders, rules, outlined buttons |
+| Text / muted / faint | `#E6E6EB` / `#9A9AA6` / `#6E6E7A` | body; labels and captions; kickers and section labels |
+| Accent (soft purple) | `#A895F9`, hover `#C7BBFF`; active fill `#241C3E` | links, focus, checked boxes, the active nav item, the selected graph node. Nothing else. |
+| Status | green `#4FBF8B`, amber `#E3A64B`, red `#E8706B`, gray `#8D8D99` | pills, badges, table pills, graph nodes, alert edges |
+
+Status mapping: green for Ready, Confirmed, Covered, Cleared, Lifted; amber for Proposed, Monitor; red for Held, Hold, Accepted (a hold), Implicated, Uncovered; gray for Unreviewed, Rejected, not implicated.
+
+**Type**: Inter for the interface, JetBrains Mono for ids, hull numbers, build versions, timestamps, section labels, nav group labels and the model name. Both are open fonts (OFL), self-hosted from `static/fonts`. Base 16 px; Streamlit sets labels, buttons, captions and table text at 14 px. Page title 1.6rem / 600; the app name above it is a 0.72rem monospace kicker in spaced capitals; section labels are 0.7rem monospace capitals over a hairline.
+
+**Spacing and shape**: 0.65rem between elements, 1.6rem around dividers, settings-style sections 1.7rem apart; panels padded 18 × 20 px; radii 6 px (controls) and 8 px (panels, tables); no shadows or gradients. Content up to 1760 px wide.
+
+**Components**
+- Sidebar: app name, WORK and DATA groups (monospace capitals), icon + name items; the active page filled in muted purple; Reset demo and the model at the bottom. 768–1439 px wide: a 64 px icon rail with names as tooltips. Phones: Streamlit's overlay sidebar.
+- Settings-style sections (Data & model): title and one-line description left, content right, hairline between sections.
+- Buttons: primary solid light fill with dark text; secondary outlined; both 2.3rem high, so a row lines up. Object links are accent-coloured monospace.
+- Status pills: small, rounded, tinted, with a check for green states and a dot for the others.
+- Property panels: two-column tables on a panel, muted keys, ids in monospace.
+- Tables: header labels in capitals, muted, on the panel colour; thin dividers, no stripes; 35 px rows, 66 px when a long-text column wraps; fixed widths where a table must fit 1280 px.
+- Alerts: neutral panel with a 3 px left edge in the accent (info) or the status colour (success, warning, error).
+- Search Around graph: page-coloured canvas; node colour is the object's status, node shape its type (dot vessel, diamond build, square report, triangle sortie, hexagon hold decision); the selected node has an accent ring; thin gray edges.
+
+**Limits**: tables are drawn by Streamlit on a canvas, so their header and cell text share one font and size (no small capitals, no monospace cells) and vertical cell borders stay; a pill cell sits at the top of a wrapped row. Pickers show their value on one line, so long option labels are shortened in the picker and spelled out beside it.
+
 ## Known limits
 
 - Function 3 sees only reports from hulls on the implicated build in the 14 days before. A same-symptom report from a hull that was on that build earlier, or filed outside the window, is not a candidate.
