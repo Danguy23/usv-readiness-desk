@@ -38,9 +38,15 @@ class NoRecording(AIError):
     """Demo mode: no recorded response exists for this request (and live AI is off)."""
 
 
+def request_model(client) -> str:
+    """The model a request goes to: the client's own `model` if it names one (evals compare models this
+    way), else config.MODEL, the app's model."""
+    return getattr(client, "model", None) or MODEL
+
+
 def model_label(client) -> str:
     """What ai_log and the run tables record as the model: marked when the reply was a recording."""
-    return f"{MODEL} (recorded)" if getattr(client, "recorded", False) else MODEL
+    return f"{request_model(client)} (recorded)" if getattr(client, "recorded", False) else request_model(client)
 
 
 @contextmanager
@@ -266,7 +272,7 @@ def _call_validated(client, c, function, report_id, system, user, validate):
     Returns (parsed object, attempt number). Raises AIError after two failures.
     """
     request = {
-        "model": MODEL,
+        "model": request_model(client),
         "max_tokens": MAX_TOKENS,
         "system": system,
         "messages": [{"role": "user", "content": user}],

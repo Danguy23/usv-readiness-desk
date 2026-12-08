@@ -10,7 +10,9 @@ import csv
 import difflib
 import os
 import sys
+import time
 from datetime import datetime
+from types import SimpleNamespace
 
 import ai
 import pipeline
@@ -21,7 +23,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 LABELS_PATH = os.path.join(ROOT, "labels_draft.csv")
 SEEDS_PATH = os.path.join(ROOT, "seeds.txt")
 HISTORY_PATH = "eval_history.json"  # committed snapshot of the eval tables, shown by the hosted app
-HISTORY_TABLES = ["eval_run", "eval_result", "related_eval_run", "related_eval_result"]
+HISTORY_TABLES = ["eval_run", "eval_result", "related_eval_run", "related_eval_result", "eval_call"]
 RELATED_REPORT = "R-0060"  # Function 3 eval: the confirmed report whose candidate set is scored
 SEED_MATCH = 0.8           # a report takes the tag of the seed story it matches at this similarity or more
 CSV_PATH = "evals_results.csv"
@@ -116,14 +118,54 @@ def _fmt(subsystem, severity, software_cause):
     return f"{subsystem}/{severity}/{sc}"
 
 
+class MeteredClient:
+    """Wraps a client for an eval run: sends every request to `model` and records each call's latency and
+    token counts (one entry per API request, so a resend counts as a second call)."""
+
+    def __init__(self, inner, model=MODEL):
+        self.inner, self.model, self.calls = inner, model, []
+        self.recorded = getattr(inner, "recorded", False)
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **request):
+        request["model"] = self.model
+        start = time.perf_counter()
+        try:
+            response = self.inner.messages.create(**request)
+        except Exception:
+            self.calls.append({"latency_ms": (time.perf_counter() - start) * 1000, "input_tokens": None,
+                               "output_tokens": None})
+            raise
+        usage = getattr(response, "usage", None)
+        self.calls.append({"latency_ms": (time.perf_counter() - start) * 1000,
+                           "input_tokens": getattr(usage, "input_tokens", None),
+                           "output_tokens": getattr(usage, "output_tokens", None)})
+        return response
+
+    def since(self, n, suite, report_id, run_number):
+        """eval_call rows for the calls made after the first `n` (run_id is filled in when it is known)."""
+        return [{"suite": suite, "report_id": report_id, "run_number": run_number, "call_number": i, **call}
+                for i, call in enumerate(self.calls[n:], start=1)]
+
+
+def _save_calls(c, run_id, calls):
+    c.executemany(
+        "INSERT INTO eval_call (suite, run_id, report_id, run_number, call_number, latency_ms, input_tokens,"
+        " output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [(k["suite"], run_id, k["report_id"], k["run_number"], k["call_number"], k["latency_ms"],
+          k["input_tokens"], k["output_tokens"]) for k in calls])
+
+
 def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labels_path=LABELS_PATH,
-              out=print, progress=None) -> dict:
+              out=print, progress=None, model=MODEL) -> dict:
+    """Function 1 on every labeled report, `runs_per_report` times, against `model` (default: the app's)."""
     labels = load_labels(labels_path)
     own = conn is None
     c = connect() if own else conn
     try:
         pipeline.ensure_eval_tables(c)
-        client = client or ai.get_client()
+        client = MeteredClient(client or ai.get_client(), model)
+        calls = []
         started_at = datetime.now().isoformat(timespec="seconds")
         results = []
         for label in labels:
@@ -136,6 +178,7 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
                     "got_subsystem": None, "got_severity": None, "got_software_cause": None,
                     "subsystem_ok": 0, "severity_ok": 0, "software_cause_ok": 0, "passed": 0, "error": None,
                 }
+                before = len(client.calls)
                 try:
                     got = ai.propose_assessment(rid, client=client, conn=c)
                 except ai.AIError as e:
@@ -144,6 +187,8 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
                     row.update({"got_subsystem": got["subsystem"], "got_severity": got["severity"],
                                 "got_software_cause": int(got["software_cause"])})
                     row.update({k: int(v) for k, v in score(label, got).items() if k != "severity_exact_ok"})
+                finally:
+                    calls += client.since(before, "assess", rid, n)
                 results.append(row)
                 if progress:
                     progress(f"{rid} run {n}: {'pass' if row['passed'] else 'FAIL'}")
@@ -156,7 +201,7 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
         reports_total = len(per_report)
         reports_passed = sum(all(r["passed"] for r in rs) for rs in per_report.values())
         summary = {
-            "started_at": started_at, "model": MODEL, "runs_per_report": runs_per_report,
+            "started_at": started_at, "model": client.model, "runs_per_report": runs_per_report,
             "runs_passed": runs_passed, "runs_total": runs_total,
             "run_pass_rate": runs_passed / runs_total if runs_total else 0.0,
             "reports_passed": reports_passed, "reports_total": reports_total,
@@ -178,6 +223,7 @@ def run_evals(runs_per_report=3, client=None, conn=None, csv_path=CSV_PATH, labe
                 f"INSERT INTO eval_result ({', '.join(CSV_FIELDS)}) VALUES ({', '.join('?' * len(CSV_FIELDS))})",
                 [tuple(r[k] for k in CSV_FIELDS) for r in results],
             )
+            _save_calls(c, run_id, calls)
     finally:
         if own:
             c.close()
@@ -306,7 +352,7 @@ def with_incoming(c):
 
 
 def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=None, out=print,
-                      progress=None, seeds_path=SEEDS_PATH) -> dict:
+                      progress=None, seeds_path=SEEDS_PATH, model=MODEL) -> dict:
     """Call Function 3 `iterations` times on the report's candidate set; score precision and recall
     against the seeds.txt tags. Uses ai.propose_related, so no proposal or link is written."""
     own = conn is None
@@ -315,17 +361,21 @@ def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=
         pipeline.ensure_eval_tables(c)
         data = c if queries.get_report(report_id, conn=c) else with_incoming(c)
         build, cands = related_labels(report_id, conn=data, seeds_path=seeds_path)
-        client = client or ai.get_client()
+        client = MeteredClient(client or ai.get_client(), model)
+        calls = []
         started_at = datetime.now().isoformat(timespec="seconds")
         rows = []
         tp = fp = fn = exact = 0
         expected = {r["report_id"] for r in cands if r["expected"]}
         for n in range(1, iterations + 1):
             error, proposed = None, set()
+            before = len(client.calls)
             try:
                 proposed = set(ai.propose_related(report_id, build_version=build, client=client, conn=data)["related"])
             except ai.AIError as e:
                 error = str(e)
+            finally:
+                calls += client.since(before, "related", report_id, n)
             for r in cands:
                 rows.append({"iteration": n, "candidate_id": r["report_id"], "tag": r["tag"],
                              "expected": int(r["expected"]),
@@ -337,7 +387,7 @@ def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=
             if progress:
                 progress(f"{report_id} iteration {n}: proposed {sorted(proposed) if not error else 'error'}")
         summary = {
-            "started_at": started_at, "model": MODEL, "report_id": report_id, "iterations": iterations,
+            "started_at": started_at, "model": client.model, "report_id": report_id, "iterations": iterations,
             "candidates": len(cands), "positives": len(expected), "true_pos": tp, "false_pos": fp, "false_neg": fn,
             "precision": tp / (tp + fp) if tp + fp else None,
             "recall": tp / (tp + fn) if tp + fn else None,
@@ -355,6 +405,7 @@ def run_related_evals(iterations=3, report_id=RELATED_REPORT, client=None, conn=
                 [(run_id, r["iteration"], r["candidate_id"], r["tag"], r["expected"], r["proposed"], r["error"])
                  for r in rows],
             )
+            _save_calls(c, run_id, calls)
     finally:
         if own:
             c.close()
@@ -414,6 +465,8 @@ def import_history(conn, path) -> dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the labeled evals (Function 1 and Function 3).")
     parser.add_argument("--only", choices=["assess", "related"], help="run one suite only")
+    parser.add_argument("--model", default=MODEL,
+                        help=f"the model to evaluate (default: {MODEL}, the app's; the app's model does not change)")
     parser.add_argument("--export-history", action="store_true",
                         help=f"no model calls: write the db's eval history to {HISTORY_PATH} (shown by the hosted app)")
     args = parser.parse_args(argv)
@@ -429,10 +482,10 @@ def main(argv=None):
         pipeline.build_db()
     progress = lambda msg: print(f"  ... {msg}", file=sys.stderr, flush=True)
     if args.only in (None, "assess"):
-        run_evals(progress=progress)
+        run_evals(progress=progress, model=args.model)
         print(f"\nSaved to {DB_PATH} (eval_run, eval_result) and {CSV_PATH}\n")
     if args.only in (None, "related"):
-        run_related_evals(progress=progress)
+        run_related_evals(progress=progress, model=args.model)
         print(f"\nSaved to {DB_PATH} (related_eval_run, related_eval_result)")
 
 

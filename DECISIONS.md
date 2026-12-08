@@ -365,3 +365,9 @@ The audit gained three checks for this round: values that overflow their input (
 - Two ways to run on port 8503, bound to 0.0.0.0, from a fresh start state: (i) live, `DEMO_MODE=false SESSION_DB=false`, after `pipeline.build_db()` (start state, eval history kept), with `env -u ANTHROPIC_API_KEY` so the key comes from `.env` through `config.api_key()` and a key exported in the shell is not used; (ii) demo mode with `DEMO_MODE=true HIDE_DEMO_BANNER=true`, where each browser session copies the start state built at server start, so no db preparation is needed and no model calls are made.
 - Both commands were run as written: live mode loaded the key (AI buttons enabled, no warning, no banner); demo mode showed no banner and tagged the replayed answer after Receive new report.
 - The file names no machine or tailnet: the URL is `http://<this-machine>:8503`.
+
+### 2a. Model per eval run
+- `python evals.py --model claude-opus-5-5` (and `run_evals(model=...)`, `run_related_evals(model=...)`) evaluates another model; the default is `config.MODEL` (claude-sonnet-5-5), which the app keeps using. Same labels, prompts, request settings and run counts; only the model differs.
+- How: a client may name its model (`ai.request_model(client)`; the app's clients do not, so they use `config.MODEL`). Evals wrap their client in `evals.MeteredClient`, which sets the model and records every API request's latency and input/output tokens. The run tables and the ai_log rows of an eval record the model it actually used.
+- Each request is stored in a new eval table, `eval_call` (suite, run, report, run number, call number, latency, tokens), so a resend counts as a second call and medians are per call. `eval_call` is exported with the rest of the history (`eval_history.json`). Runs before this change have no call rows.
+- Tests: a run on another model sends every request to it and records it; a resend is a second metered call; the app's model is unchanged.

@@ -216,6 +216,17 @@ CREATE TABLE IF NOT EXISTS related_eval_result (
     error        TEXT,
     PRIMARY KEY (run_id, iteration, candidate_id)
 );
+CREATE TABLE IF NOT EXISTS eval_call (  -- one row per API request an eval made (a resend is a second call)
+    suite         TEXT NOT NULL CHECK (suite IN ('assess', 'related')),
+    run_id        INTEGER NOT NULL,     -- eval_run.run_id (assess) or related_eval_run.run_id (related)
+    report_id     TEXT NOT NULL,
+    run_number    INTEGER NOT NULL,     -- the run (Function 1) or iteration (Function 3)
+    call_number   INTEGER NOT NULL,
+    latency_ms    REAL NOT NULL,
+    input_tokens  INTEGER,
+    output_tokens INTEGER,
+    PRIMARY KEY (suite, run_id, report_id, run_number, call_number)
+);
 """
 
 

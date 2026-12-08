@@ -140,3 +140,48 @@ def test_labels_follow_the_new_severity_scale():
     assert {r: l["severity"] for r, l in labels.items()} == {
         "R-0002": 2, "R-0005": 2, "R-0010": 1, "R-0012": 2, "R-0024": 2, "R-0027": 2, "R-0032": 3,
         "R-0042": 2, "R-0050": 3, "R-0055": 2}
+
+
+class Usage(LabelEcho):
+    """LabelEcho that also reports token usage and remembers the model each request named."""
+
+    def __init__(self, conn):
+        super().__init__(conn)
+        self.models = []
+
+    def _create(self, **kwargs):
+        self.models.append(kwargs["model"])
+        response = super()._create(**kwargs)
+        response.usage = SimpleNamespace(input_tokens=1200, output_tokens=90)
+        return response
+
+
+def test_the_model_is_chosen_per_eval_run_and_each_call_is_metered(conn, tmp_path):
+    import ai
+    import config
+    client = Usage(conn)
+    out = evals.run_evals(client=client, conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None,
+                          model="claude-opus-5-5")
+    assert out["model"] == "claude-opus-5-5" and set(client.models) == {"claude-opus-5-5"} and len(client.models) == 30
+    assert conn.execute("SELECT model FROM eval_run WHERE run_id = ?", (out["run_id"],)).fetchone()[0] == "claude-opus-5-5"
+    calls = conn.execute("SELECT * FROM eval_call WHERE suite = 'assess' AND run_id = ?", (out["run_id"],)).fetchall()
+    assert len(calls) == 30 and all(c["latency_ms"] >= 0 and c["input_tokens"] == 1200 and c["output_tokens"] == 90
+                                    for c in calls)
+    # The app's model is untouched; the eval run's model shows in its own ai_log rows.
+    assert config.MODEL == "claude-sonnet-5-5" and ai.request_model(object()) == "claude-sonnet-5-5"
+    assert {r["model"] for r in conn.execute("SELECT model FROM ai_log")} == {"claude-opus-5-5"}
+
+
+def test_a_resend_is_a_second_metered_call(conn, tmp_path):
+    class Flaky(LabelEcho):
+        def _create(self, **kwargs):
+            if not hasattr(self, "failed"):
+                self.failed = True
+                return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="not json")])
+            return super()._create(**kwargs)
+
+    out = evals.run_evals(client=Flaky(conn), conn=conn, csv_path=str(tmp_path / "e.csv"), out=lambda _: None)
+    assert out["model"] == "claude-sonnet-5-5"
+    rows = conn.execute("SELECT report_id, run_number, call_number FROM eval_call WHERE run_id = ?"
+                        " ORDER BY rowid", (out["run_id"],)).fetchall()
+    assert len(rows) == 31 and tuple(rows[1]) == (rows[0][0], 1, 2)  # the first run needed a resend
