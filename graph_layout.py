@@ -13,8 +13,9 @@ OUTER_STEP = 150    # distance from a hull to its sorties
 FAN_DEG = 30        # max angle between sibling sorties of one hull
 RING_STEP = 20      # grow the ring by this much until no two edge labels overlap
 MAX_RING = 2000
-CHAR_PX = 7.0       # edge label width per character at the 12 px label font
-LABEL_HALF_H = 9    # half the label height
+LABEL_FONT_PX = 15  # edge label font size in the viewer
+CHAR_PX = 7.0 * LABEL_FONT_PX / 12  # edge label width per character (7 px at a 12 px font)
+LABEL_HALF_H = 9 * LABEL_FONT_PX / 12  # half the label height
 
 
 def label_box(label, x, y):

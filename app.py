@@ -886,7 +886,7 @@ def neighborhood_graph(object_type, object_id):
     if ag is None:
         st.graphviz_chart(neighborhood_dot(nb, current))
     else:
-        size = {0: 24, 1: 15, 2: 10}
+        size = {0: 30, 1: 19, 2: 13}
         pos = graph_layout.radial_layout(nb)  # fixed positions; physics stays off, so nothing moves
         # No node `title`: the component opens a node's title as a URL on double-click.
         nodes = []
@@ -900,13 +900,14 @@ def neighborhood_graph(object_type, object_id):
                        "highlight": {"background": fill, "border": "#E6E8EB"},
                        "hover": {"background": fill, "border": "#E6E8EB"}},
                 borderWidth=3 if n["id"] == current else 1,
-                font={"color": "#D5D8DC", "size": 15 if n["hop"] < 2 else 13, "strokeWidth": 0},
+                font={"color": "#D5D8DC", "size": 19 if n["hop"] < 2 else 16, "strokeWidth": 0},
             ))
         edges = [ag.Edge(source=e["source"], target=e["target"], label=e["label"],
                            color="#6B7178", smooth=False,
-                           font={"color": "#9AA0A6", "size": 12, "strokeWidth": 0, "background": "#1A1C1F"})
+                           font={"color": "#9AA0A6", "size": graph_layout.LABEL_FONT_PX, "strokeWidth": 0,
+                                 "background": "#1A1C1F"})
                  for e in nb["edges"]]
-        config = ag.Config(height=420, directed=True, physics=False, hierarchical=False,
+        config = ag.Config(height=640, directed=True, physics=False, hierarchical=False,
                              interaction={"dragView": True, "zoomView": True, "dragNodes": True})
         config.width = "100%"  # Config would turn a width into "<width>px"
         clicked = ag.agraph(nodes=nodes, edges=edges, config=config)
