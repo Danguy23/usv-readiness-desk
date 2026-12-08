@@ -1,4 +1,7 @@
 """Read-only queries shared by the app, ai.py and evals.py. No writes, no model calls."""
+import csv
+import functools
+import os
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -419,13 +422,15 @@ def dropped_hulls(report_id, conn=None) -> list[str]:
 
 
 def label_notes(path=None) -> dict:
-    """report_id -> note from labels_draft.csv (shown on the Evals page)."""
-    import csv
-    import os
-
+    """report_id -> note from labels_draft.csv (shown on the Evals page). Read once per version of the file."""
     path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "labels_draft.csv")
+    return dict(_label_notes(path, os.path.getmtime(path)))
+
+
+@functools.lru_cache(maxsize=4)
+def _label_notes(path, mtime) -> tuple:
     with open(path, newline="", encoding="utf-8") as f:
-        return {r["report_id"]: r["note"] for r in csv.DictReader(f)}
+        return tuple((r["report_id"], r["note"]) for r in csv.DictReader(f))
 
 
 # ---------------------------------------------------------------- Explorer: objects, links, neighborhood

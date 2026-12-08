@@ -9,6 +9,7 @@ instruction text of its own. User messages carry data only, with plain labels.
 Every model reply is validated; on failure the identical request is sent once more.
 Every attempt is written to ai_log.
 """
+import functools
 import json
 import os
 import sys
@@ -61,11 +62,17 @@ def _now(c):
 
 # ---------------------------------------------------------------- prompts
 
+@functools.lru_cache(maxsize=8)
+def _prompt_lines(path: str, mtime: float) -> tuple:
+    """The prompt file's lines, read once per version of the file (the key includes its mtime)."""
+    with open(path, encoding="utf-8") as f:
+        return tuple(f.read().splitlines())
+
+
 def load_prompt(heading: str, path=PROMPTS_PATH) -> str:
     """Text under `## <heading>` up to the next `## ` heading or end of file, trimmed."""
     heading = heading.removeprefix("## ").strip()
-    with open(path, encoding="utf-8") as f:
-        lines = f.read().splitlines()
+    lines = _prompt_lines(path, os.path.getmtime(path))
     start = None
     for i, line in enumerate(lines):
         if line.strip() == f"## {heading}":
